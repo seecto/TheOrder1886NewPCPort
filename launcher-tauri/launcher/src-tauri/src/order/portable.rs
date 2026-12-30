@@ -323,7 +323,7 @@ mod tests {
         for key in ["TEMP", "TMP", "TMPDIR"] {
             assert_eq!(vars[key], Some(root.join(r"settings\launcher\tmp").as_os_str()));
         }
-        let cache = root.join(r"shaders\v0.4.0\driver");
+        let cache = layout::shaders(&root).join(layout::VERSION).join("driver");
         assert_eq!(vars["__GL_SHADER_DISK_CACHE_PATH"], Some(cache.as_os_str()));
         assert!(cache.is_dir() && root.join("settings/launcher/tmp").is_dir());
         let path = env::split_paths(vars["PATH"].unwrap()).collect::<Vec<_>>();

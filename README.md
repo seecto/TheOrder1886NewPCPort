@@ -133,6 +133,21 @@ attaches `TheOrder1886-Portable.zip` to a release. Push a tag such as `v0.4.0`, 
 - **Button mash assist** (x2, x3, x5) that acts only while the game asks for repeated presses.
 - Xbox and keyboard button prompts built with a smaller set of Python libraries.
 
+## Performance on one PC
+
+Measured on an RTX 5080 (16 GB), Ryzen 9 9900X3D, 31 GB of memory, NVIDIA driver 621.47, with
+4K output and DLSS preset K. These figures are medians from the frame generation log of ordinary
+play sessions. They are not a repeatable benchmark: scenes differ between sessions.
+
+| Settings (frame generation 2x) | Drawn size | Real fps | Shown fps | Video memory |
+|---|---|---|---|---|
+| **Ultra Quality**: DLSS Quality, DLSS 5 neural rendering, ray-traced ambient occlusion, reflections, high shadows | 2560 wide | 45 to 60 | 80 to 120 | 7.3 to 8.8 GB, peak 9.6 GB |
+| No ray tracing, no neural rendering, original shadows | 2224 wide | 60 (the limit) | 120 | 4.7 GB, peak 6.0 GB |
+
+The Ultra Quality row covers three sessions of 4 to 8 minutes; the second row one of 24 minutes.
+Frame rates without frame generation are not logged and are not given here. The NVIDIA app's DLSS
+override was on, so the driver may have used its own DLSS file and preset.
+
 ## Known limits
 
 - **16:9** is experimental: the picture can flash or blink, and menus and effects are not checked.

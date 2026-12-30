@@ -5,7 +5,7 @@ pub const MANIFEST: &str = "package-manifest.json";
 
 /// The runtime version a package ships when its manifest names none. Later releases count up
 /// (v0.4.1, v0.5.0, ...); `package-manifest.json`'s "version" is what the screens show.
-pub const VERSION: &str = "v0.4.0";
+pub const VERSION: &str = "v0.4.1";
 
 /// The launcher's and the in-game menu's own files.
 pub fn launcher_state(root: &Path) -> PathBuf {

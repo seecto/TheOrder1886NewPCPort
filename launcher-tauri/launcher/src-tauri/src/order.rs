@@ -906,20 +906,29 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The shader folder to keep for a picked folder. One that already holds shaders (itself, its
-/// version folder, or the package's own) is used as it is. Any other gets a folder of our own
-/// inside it, so that cleaning never touches anything else.
-fn shader_choice(mut path: PathBuf, version: &str, package: &Path) -> PathBuf {
-    let ours = |folder: &Path| folder.join("shaders-prepared.json").is_file() || folder.join("level-recipes").is_dir();
-    // The version folder itself was picked: the launcher adds the version again.
-    if path.file_name().is_some_and(|name| name == version) && ours(&path) {
-        path.pop();
-        return path;
+/// The shader folder to keep for a picked folder. Shaders already prepared there are used: in
+/// the folder, its `shaders` folder, or beside our own subfolders when the pick was inside them.
+/// Any other folder gets one subfolder of our own, so that cleaning never touches anything else.
+fn shader_choice(picked: PathBuf, version: &str, package: &Path) -> PathBuf {
+    let named = |folder: &Path, name: &str| folder.file_name().is_some_and(|last| last == name);
+    let mut outside = picked.clone();
+    while named(&outside, "order1886-shaders")
+        || (named(&outside, version) && outside.parent().is_some_and(|parent| named(parent, "order1886-shaders")))
+    {
+        outside.pop();
     }
-    if path != package && !path.ends_with("order1886-shaders") && !ours(&path.join(version)) {
-        path.push("order1886-shaders");
+    let mut candidates = vec![picked.clone(), picked.join("shaders")];
+    if named(&picked, version) {
+        candidates.extend(picked.parent().map(Path::to_owned));
     }
-    path
+    candidates.extend([outside.clone(), outside.join("shaders")]);
+    // A complete preparation counts before lists that are only partly there.
+    for sign in ["shaders-prepared.json", "level-recipes"] {
+        if let Some(folder) = candidates.iter().find(|folder| folder.join(version).join(sign).exists()) {
+            return folder.clone();
+        }
+    }
+    if picked == package { picked } else { outside.join("order1886-shaders") }
 }
 
 #[test]
@@ -935,6 +944,13 @@ fn a_picked_folder_with_prepared_shaders_is_used_as_it_is() {
     assert_eq!(shader_choice(package.clone(), "v1", &package), package);
     let other = temp.path().join("other");
     assert_eq!(shader_choice(other.clone(), "v1", &package), other.join("order1886-shaders"));
+    // The package's root, and a folder an earlier launcher nested inside it, both lead back.
+    assert_eq!(shader_choice(temp.path().to_owned(), "v1", &package), shaders);
+    let nested = temp.path().join("order1886-shaders").join("v1").join("order1886-shaders").join("v1");
+    assert_eq!(shader_choice(nested, "v1", &package), shaders);
+    // Our own empty folder is not nested in another.
+    let own = other.join("order1886-shaders");
+    assert_eq!(shader_choice(own.join("v1"), "v1", &package), own);
 }
 
 /// An empty value goes back to the release's own place.

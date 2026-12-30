@@ -1685,9 +1685,60 @@ def build_shaders(args, game, shaders, command, env, log, runtime_sha256):
     return None
 
 
+def unready_files(root):
+    """Program files of the package that are not there yet or cannot be read in full."""
+    try:
+        listed = json.loads((root / 'package-manifest.json').read_text(encoding='utf-8'))['files']
+    except (OSError, ValueError, KeyError):
+        return []  # not a package
+    waiting = []
+    for entry in listed:
+        name = entry['path']
+        if not name.startswith(('bin/', 'scripts/')):
+            continue
+        try:
+            if name.startswith('scripts/') and name.endswith('.py'):
+                if hashlib.sha256((root / name).read_bytes()).hexdigest() != entry['sha256'].lower():
+                    waiting.append(name)
+            else:
+                with (root / name).open('rb'):
+                    pass
+        except OSError:
+            waiting.append(name)
+    return waiting
+
+
+def wait_for_package(root=ROOT, stop_file=None, quiet=60, pause=2):
+    """Wait while the package is still being extracted or an antivirus scan holds its files.
+
+    Gives up waiting once nothing has changed for `quiet` seconds, so that a file the player
+    removed or replaced does not stop the game. Returns False when the player pressed Stop."""
+    waiting, said = unready_files(root), False
+    changed = time.monotonic()
+    while waiting:
+        if stop_file and Path(stop_file).exists():
+            return False
+        if not said:
+            said = True
+            emit_status('STOP: Some program files are still being extracted or scanned. '
+                        'Please wait; it continues by itself.')
+        if time.monotonic() - changed >= quiet:
+            emit_status(f'STOP: {len(waiting)} program file(s) are missing or changed, for example '
+                        f'{waiting[0]}. If something fails, extract the zip again.')
+            break
+        time.sleep(pause)
+        latest = unready_files(root)
+        if latest != waiting:
+            waiting, changed = latest, time.monotonic()
+    return True
+
+
 def main(argv=None):
     parser = argument_parser()
     args = parser.parse_args(argv)
+    if not wait_for_package(stop_file=args.stop_file):
+        emit_status('Cancelled before preparation.')
+        return 130
     # The player's folder choices override the launch defaults.
     args.game_dir = Path(os.environ.get('ORDER1886_GAME_DIR') or args.game_dir)
     args.state_dir = Path(os.environ.get('ORDER1886_STATE_DIR') or args.state_dir)
