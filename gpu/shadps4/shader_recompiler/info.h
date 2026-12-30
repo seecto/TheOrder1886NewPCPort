@@ -4,6 +4,7 @@
 #pragma once
 
 #include <span>
+#include <memory>
 #include <vector>
 #include <boost/container/static_vector.hpp>
 #include "common/assert.h"
@@ -23,6 +24,8 @@
 namespace Serialization {
 struct Archive;
 }
+
+namespace Vulkan { struct OrderLightAnalysis; }
 
 namespace Shader {
 
@@ -154,6 +157,15 @@ struct Info : InfoPersistent {
     bool translation_failed{};
 
     std::array<Interpolation, IR::NumParams> fs_interpolation{};
+    // Optional immutable diagnostic sidecar; absent and unallocated when disabled.
+    // Not part of InfoPersistent or any shader/cache identity.
+    std::shared_ptr<const Vulkan::OrderLightAnalysis> order_light_analysis;
+
+    /// Rebuild from game files: the recorded flat user data stands in for guest memory.
+    const std::vector<u32>* replay_flat{};
+    /// Rebuild only: reproduce records made before these translator changes.
+    bool replay_sun_shadows{}; ///< with the traced sun shadow patch, removed in cec2828
+    bool replay_lane_reads{};  ///< vertex shaders still reading other lanes, before 558ce80
 
     Info() = default;
     Info(HwStage stage_, SwStage l_stage_, ShaderParams params)
@@ -197,6 +209,9 @@ struct Info : InfoPersistent {
     }
 
     bool IsImageBaseMapped(VAddr address) const {
+        if (replay_flat) {
+            return true; // recorded descriptors were valid when seen
+        }
         auto* memory = Core::Memory::Instance();
         return memory->IsValidGpuMapping(address, 0) && memory->ClampRangeSize(address, 1) == 1;
     }
@@ -247,6 +262,12 @@ struct Info : InfoPersistent {
     }
 
     void RefreshFlatBuf() {
+        if (replay_flat) {
+            flattened_ud_buf = *replay_flat;
+            flattened_ud_buf.resize(std::max<size_t>(flattened_ud_buf.size(),
+                                                     srt_info.flattened_bufsize_dw));
+            return;
+        }
         flattened_ud_buf.resize(srt_info.flattened_bufsize_dw);
         ASSERT(user_data.size() <= NUM_USER_DATA_REGS);
         std::memcpy(flattened_ud_buf.data(), user_data.data(), user_data.size_bytes());

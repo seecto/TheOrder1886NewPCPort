@@ -250,6 +250,7 @@ public:
     Id output_viewport_index{};
     Id primitive_id{};
     Id vertex_index{};
+    u32 geometry_capture_index = ~0u;
     Id instance_id{};
     Id push_data_block{};
     // object motion vectors (runtime_info.h, MotionVectors).

@@ -7,6 +7,8 @@
 //  - depth: sample 0 of the depth target drawn with the scene color.
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "order_camera_turn.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -24,6 +26,10 @@ layout(push_constant) uniform Constants {
     float log2_exposure;        // resolve constant 60, used unless exposure_from_texture
     uint samples;
     uint exposure_from_texture; // resolve constant 61 != 0
+    // The repair of clipped motion (order_camera_turn.glsl); limit 0: the game's values.
+    vec2 ndc_to_view;
+    float limit;
+    vec4 to_previous[3];
 };
 
 void main() {
@@ -47,7 +53,9 @@ void main() {
     const uint signs = uint(round(v.a * 3.0));
     const float vx = -v.x * ((signs & 1u) != 0u ? -1.0 : 1.0);
     const float vy = v.y * ((signs & 2u) != 0u ? 1.0 : -1.0);
-    imageStore(motion_out, p, vec4(vec2(vx, vy) * velocity_scale, 0.0, 0.0));
+    const vec2 motion = RepairClippedMotion(vec2(vx, vy) * velocity_scale, p, size, to_previous,
+                                            ndc_to_view, limit);
+    imageStore(motion_out, p, vec4(motion, 0.0, 0.0));
 
     imageStore(depth_out, p, vec4(texelFetch(depth_tex, p, 0).r));
 }

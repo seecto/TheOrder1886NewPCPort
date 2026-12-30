@@ -114,6 +114,8 @@ struct HwVertexRuntimeInfo {
     /// object motion vectors (G-buffer draws), see MotionVectors below.
     bool motion_vectors{};
 
+    bool geometry_capture{};
+
     bool operator==(const HwVertexRuntimeInfo& other) const noexcept = default;
 };
 

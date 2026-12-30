@@ -1,6 +1,13 @@
+#include "video_core/cache_storage.h"
 #include "ps4_write_log.h"
 // glue between the C loader and the vendored shadPS4 video core.
 #include "ps4_overlay.h"
+#include "ps4_stage_trace.h"
+#include "ps4_perf_stats.h"
+#include "video_core/order_frame_stalls.h"
+#include "video_core/renderer_vulkan/vk_process_exit.h"
+#include "video_core/renderer_vulkan/vk_order_ao.h"
+#include "video_core/renderer_vulkan/vk_order_level_recipes.h"
 #include "ps4_png.h"
 #include "ps4_settings.h"
 #include "ps4_mouse.h"
@@ -209,7 +216,12 @@ static void StartProfileWriter() {
 }
 #endif
 
+extern "C" void ps4gpu_configure_recipe_image(const void* image, uint64_t size) {
+    Vulkan::ConfigureOrderRecipeImage(image, size_t(size));
+}
+
 extern "C" int ps4gpu_init(const Ps4GpuConfig* config) {
+    Ps4Settings::auto_blur_scale = config->auto_blur_scale;
     Ps4Settings::Load();
     // Record why the vendor upscalers cannot run, so the answer exists before any device query
     // and a reader is not left with a silently false flag. Both providers ship in this tree; the
@@ -234,11 +246,13 @@ extern "C" int ps4gpu_init(const Ps4GpuConfig* config) {
     if (config->user_dir) setenv("ORDER1886_GPU_USER_DIR", config->user_dir, 0);
 #endif
     Core::Emulator::FillElfInfo(*config);
+    Ps4PerfStats::StartRecording();
     const std::string title = config->title ? config->title : "The Order: 1886";
     const s32 width = config->width, height = config->height;
-    g_window_thread = std::thread([title, width, height] {
+    g_window_thread = std::thread([title, width, height, pad_pump = config->pad_pump] {
         Common::SetCurrentThreadName("ps4:window");
         auto* window = new Frontend::WindowSDL(width, height, title.c_str());
+        if (pad_pump) pad_pump();
         {
             std::scoped_lock lock{g_window_mutex};
             g_window = window;
@@ -246,12 +260,25 @@ extern "C" int ps4gpu_init(const Ps4GpuConfig* config) {
         }
         g_window_cv.notify_all();
         while (window->PollEvents()) {
+            if (pad_pump) pad_pump();
             SDL_Delay(2);
         }
         // LOG_INFO is filtered from the boot log; a clean exit needs a visible cause (#127).
         std::printf("Window: closed by user (close button, Alt+F4 or a system quit request)\n");
+        Vulkan::MarkProcessExitPhase("window-close-observed");
+        // Fence submitted GPU work before process teardown. Hold admission
+        // closed through _Exit; =0 explicitly restores the old immediate exit.
+        const auto gpu_exit_drain = Vulkan::BeginProcessExitDrain();
+        // This normal close uses _Exit, so C++ destructors/atexit do not run.
+        // Stop accepting persistence writes and drain accepted blobs first.
+        Storage::DataBase::Instance().Close();
         runtime_report();
+        OrderStalls::ReportWaits();
+        Ps4PerfStats::StopRecording();
+        Ps4StageTrace::Shutdown();
         std::fflush(stdout);
+        Vulkan::ReportOrderOcclusionCoverage();
+        Vulkan::MarkProcessExitPhase("before-_Exit");
         std::_Exit(0);
     });
     g_window_thread.detach();
@@ -363,6 +390,10 @@ extern "C" int ps4gpu_vibration_percent(void) {
 extern "C" int ps4gpu_overlay_captures_input(void) {
     return Ps4Overlay::CapturesInput() ? 1 : 0;
 }
+extern "C" int ps4gpu_mash_assist(void) {
+    return Ps4Settings::Get().mash_assist;
+}
+
 extern "C" void ps4gpu_mouse_sample(uint8_t axes[2], uint32_t* buttons) {
     const auto sample = Ps4Mouse::input.Sample();
     axes[0] = sample.x;

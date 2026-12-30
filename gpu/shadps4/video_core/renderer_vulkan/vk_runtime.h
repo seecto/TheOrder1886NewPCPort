@@ -97,6 +97,19 @@ public:
     bool IsBufferAccessed(const VideoCore::Buffer* handle, u64 offset, u64 size,
                           bool check_read_access = false);
 
+    /// Arms slot `index`: Watches() is true until anything records a write to the range.
+    void WatchWrites(u32 index, const VideoCore::Buffer* handle, u64 offset, u64 size) {
+        write_watches[index] = {reinterpret_cast<u64>(handle), offset, offset + size, true};
+    }
+    [[nodiscard]] bool Watches(u32 index, const VideoCore::Buffer* handle) const {
+        return write_watches[index].armed &&
+               write_watches[index].resource == reinterpret_cast<u64>(handle);
+    }
+    void StopWatch(u32 index) {
+        write_watches[index].armed = false;
+    }
+    static constexpr u32 NumWriteWatches = 8;
+
     void FlushBarriers();
 
     /// runs before this thread changes image state (layouts, pending image
@@ -131,6 +144,13 @@ private:
         u32 access;
     };
     std::array<AccessMemo, 512> access_memo{};
+    struct WriteWatch {
+        u64 resource;
+        u64 begin;
+        u64 end;
+        bool armed;
+    };
+    std::array<WriteWatch, NumWriteWatches> write_watches{};
     u32 access_epoch = 1;
 };
 

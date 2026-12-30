@@ -361,6 +361,23 @@ u64 IOFile::GetSize() const {
         return 0;
     }
 
+#ifdef _WIN32
+    // A prepared recipe opens thousands of small immutable files. Query the
+    // stream we will read, avoiding another path lookup for each key and stage.
+    // A read-only stream has no buffered output to flush.
+    if (GetAccessMode() == FileAccessMode::Read && GetType() == FileType::BinaryFile) {
+        const int fd = fileno(file);
+        if (fd >= 0) {
+            const HANDLE handle = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+            LARGE_INTEGER size{};
+            if (handle != INVALID_HANDLE_VALUE && GetFileSizeEx(handle, &size) &&
+                size.QuadPart >= 0) {
+                return static_cast<u64>(size.QuadPart);
+            }
+        }
+    }
+#endif
+
     // Flush any unwritten buffered data into the file prior to retrieving the file size.
     std::fflush(file);
 

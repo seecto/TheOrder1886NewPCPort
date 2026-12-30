@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/order_frame_stalls.h"
 #include <span>
 
 #include <boost/container/small_vector.hpp>
@@ -45,6 +46,7 @@ void Pipeline::BindResources(DescriptorWrites& set_writes,
         return;
     }
 
+    OrderStalls::totals.descriptors.fetch_add(set_writes.size(), std::memory_order_relaxed);
     if (uses_push_descriptors) {
         if (!scheduler.IsRecordingDeferred()) {
             scheduler.Record([&](vk::CommandBuffer cmdbuf) {
@@ -84,6 +86,7 @@ void Pipeline::BindResources(DescriptorWrites& set_writes,
     }
 
     // Descriptor set updates are device calls: they stay on this thread.
+    OrderStalls::Scope stall_timer{OrderStalls::Descriptor};
     const auto desc_set = desc_heap.Commit(*desc_layout);
     for (auto& set_write : set_writes) {
         set_write.dstSet = desc_set;

@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 
 import test_order1886_read_backing as native
+from test_order1886_srt_codegen import function_body
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -10,8 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class GpuCpuStatsTests(unittest.TestCase):
     def test_submission_cpu_time_advances_during_real_work(self):
         source = (ROOT / 'gpu/shadps4/video_core/amdgpu/liverpool.cpp').read_text(encoding='utf-8')
-        sample = source[source.index('    if (seq != NoSeq && Ps4Stats::enabled) {'):
-                        source.index('\n    FIBER_EXIT;', source.index('    if (seq != NoSeq && Ps4Stats::enabled) {'))]
+        sample = function_body(source, 'if (seq != NoSeq && Ps4Stats::enabled) {')
         header = (ROOT / 'gpu/shim/ps4_toggles.h').as_posix()
         native.ReadBackingTests().compile_and_run(r'''
 #include <cassert>

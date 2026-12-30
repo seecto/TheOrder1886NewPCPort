@@ -7,20 +7,23 @@ import {createSettingsSaver} from './settings-save';
 import {parseUpdate, updateHeadline, updateSection, type UpdateStatus} from './updates';
 import {timingPanel, type Timing} from './timing-panel';
 import {patchCatalogue, type CatalogueRow} from './patch-catalogue';
+import {applyBadge, liveSection, statusLine, type Applies, type GPUReading, type LiveStatus} from './live-panel';
 import wails from '../../wails.json';
 
 type Choice = {value:string|number; label:string; available:boolean; reason:string};
 type Field = {key:string;label:string;page:string;kind:string;default:unknown;description:string;
   available:boolean;reason:string;minimum?:number;maximum?:number;multiple?:number;choices?:Choice[];
-  input_kind?:string;buttons?:{id:string;label:string;default:string[]}[]};
+  input_kind?:string;buttons?:{id:string;label:string;default:string[]}[];applies?:Applies;note?:string;locked?:string};
+type Build = {id:string;label:string;detail:string;reason:string;live:boolean};
 type Snapshot = {trophies:{id:number;unlocked_at:number}[];trophy_error:string;settings:Record<string,any>;fields:Field[];pages:{id:string;title:string}[];
   trophy_catalog?:TrophyArtwork[];trophy_catalog_error?:string;
   languages:Record<string,string>;translations:Record<string,string>;game:{ready:boolean;message:string;metadata:Record<string,unknown>;experimental?:boolean};
   busy:boolean;backups:string[];saves_dir:string;logs:string[];logfile:string;state_dir:string;last_exit:number|null;acceptance:string;
-  timing?:Timing;patches?:CatalogueRow[]};
+  timing?:Timing;patches?:CatalogueRow[];build?:Build|null;builds?:Build[];restart_needed?:string[];
+  ao_presets?:Record<string,Record<string,number>>;defaults?:Record<string,unknown>;my_settings?:Record<string,unknown>};
 type AppBridge = {Call:(method:string,params:Record<string,unknown>)=>Promise<string>;
   Browse:(kind:string)=>Promise<string>;OpenLink:(name:string)=>Promise<void>;
-  StartupError:()=>Promise<string>;ConfirmClose:()=>Promise<void>;OpenLocation:(kind:string)=>Promise<void>;
+  StartupError:()=>Promise<string>;Telemetry:()=>Promise<string>;ConfirmClose:()=>Promise<void>;OpenLocation:(kind:string)=>Promise<void>;
   UpdateState:()=>Promise<string>;UpdateCheck:()=>Promise<string>;UpdateDownload:()=>Promise<string>;
   UpdateCancel:()=>Promise<string>;UpdateInstall:()=>Promise<void>;UpdateRestore:()=>Promise<void>};
 declare global { interface Window {
@@ -37,6 +40,10 @@ let starting = false;
 let disconnected = false;
 let saving = 0;
 let update:UpdateStatus|null = null;
+let gpu:GPUReading|null = null;
+let gpuFailure = '';
+let liveStatus:LiveStatus|null = null;
+let sampling = false;
 async function refreshUpdate() {
  try { update = parseUpdate(await bridge().UpdateState()); } catch { update = null; }
  return update;
@@ -89,7 +96,7 @@ function finishConfirmation(value:boolean) {
 }
 function control(field:Field) {
   const value=snapshot.settings[field.key]??field.default;
-  const disabled=!field.available||snapshot.busy||starting||disconnected?' disabled':'';
+  const disabled=!field.available||field.locked||starting||disconnected?' disabled':'';
   const label=`id="field-${field.key}" data-setting="${field.key}" aria-describedby="help-${field.key}"`;
   if(field.kind==='boolean') return `<input type="checkbox" ${label}${disabled}${value?' checked':''}>`;
   if(field.kind==='select') return `<select ${label}${disabled}>${field.choices!.filter(choice=>choice.available||value===choice.value).map(choice=>
@@ -107,16 +114,41 @@ function control(field:Field) {
      ${field.choices!.map(choice=>`<option value="${escape(choice.value)}"${selected===choice.value?' selected':''}${!choice.available?' disabled':''}>${escape(t(choice.label))}${!choice.available?' — '+escape(t('Unavailable')):''}</option>`).join('')}</select>`;
    }).join('')}</fieldset>`;
   }
+  if(field.kind==='range') return `<div class="range-control"><input type="range" ${label}${disabled} value="${escape(value)}" min="${field.minimum}" max="${field.maximum}" step="${field.multiple}"><output for="field-${field.key}">${escape(value)}</output></div>`;
   if(field.kind==='order') return `<textarea ${label}${disabled} rows="3" spellcheck="false">${escape((value as string[]).join('\n'))}</textarea>`;
   if(field.kind==='number') return `<input type="number" ${label}${disabled} value="${escape(value)}" min="${field.minimum}" max="${field.maximum}" step="${field.multiple ?? 1}">`;
   if(field.kind==='secret') return `<input type="password" ${label}${disabled} value="${escape(value)}" autocomplete="off" spellcheck="false">`;
   return `<div class="path-input"><input type="text" ${label}${disabled} value="${escape(value)}" autocomplete="off" spellcheck="false">${['directory','file'].includes(field.kind)?`<button data-browse="${field.key}"${disabled} aria-label="${escape(t('Browse')+' '+t(field.label))}">${escape(t('Browse'))}</button>`:''}${field.key==='runtime'&&value?`<button data-clear="runtime"${disabled}>${escape(t('Use installation runtime'))}</button>`:''}</div>`;
 }
+function shownValue(field:Field,value:unknown) {
+ if(field.kind==='boolean') return t(value?'On':'Off');
+ if(field.kind==='select') return t(field.choices!.find(choice=>choice.value===value)?.label??String(value));
+ return String(value);
+}
+function defaultHint(field:Field) {
+ const value=snapshot.defaults?.[field.key];
+ if(value===undefined) return '';
+ const changed=(snapshot.settings[field.key]??field.default)!==value;
+ return `<p class="default-hint${changed?' changed':''}">${escape(t('Default'))}: ${escape(shownValue(field,value))}</p>`;
+}
+function profileSection() {
+ const defaults=snapshot.defaults??{},mine=snapshot.my_settings??{};
+ const matches=(values:Record<string,unknown>)=>Object.keys(values).length>0&&Object.entries(values).every(([key,value])=>snapshot.settings[key]===value);
+ const active=matches(defaults)?'Default settings':matches(mine)?'My settings':'Changed, not saved';
+ const off=starting||disconnected||saving?' disabled':'';
+ return `<section class="utility-section"><h2>${escape(t('Settings profile'))}</h2>
+ <p>${escape(t('Now in use'))}: <strong>${escape(t(active))}</strong>. ${escape(t('Covers Graphics and Performance. Choosing the defaults keeps your values as My settings.'))}</p>
+ <div class="actions"><button data-profile="default"${off}>${escape(t('Use default settings'))}</button>
+ <button data-profile="mine"${off||(Object.keys(mine).length?'':' disabled')}>${escape(t('Use my settings'))}</button>
+ <button data-profile="save"${off}>${escape(t('Save current as My settings'))}</button></div></section>`;
+}
 function fieldRow(field:Field) {
  return `<div class="setting-row ${field.kind==='bindings'?'binding-row ':''}${!field.available?'unavailable':''}" data-field-row="${field.key}">
-  <div class="setting-copy">${field.kind==='bindings'?`<h2>${escape(t(field.label))}</h2>`:`<label for="field-${field.key}">${escape(t(field.label))}</label>`}
+  <div class="setting-copy">${field.kind==='bindings'?`<h2>${escape(t(field.label))}</h2>`:`<label for="field-${field.key}">${escape(t(field.label))}</label>`}${applyBadge(field.locked?undefined:field.applies,t,escape)}
   <p id="help-${field.key}">${escape(t(field.description))}</p>
+  ${defaultHint(field)}
   ${field.reason?`<p class="availability">${escape(t(field.reason))}</p>`:''}
+  ${field.note?`<p class="availability">${escape(t(field.note))}</p>`:''}
 </div>
   <div class="setting-control">${control(field)}</div></div>`;
 }
@@ -146,6 +178,34 @@ function systemActions() {
  <dl class="locations"><dt>${escape(t('Player data'))}</dt><dd>${escape(snapshot.state_dir)}</dd><dt>${escape(t('Session log'))}</dt><dd>${escape(snapshot.logfile||t('No session yet'))}</dd></dl>
  <details><summary>${escape(t('Session output'))}</summary><pre id="session-output" tabindex="0">${escape(snapshot.logs.join('')||t('No session output yet.'))}</pre></details></section>`;
 }
+const buildRows=()=>snapshot.fields.filter(field=>field.key==='build'||field.key==='release_script').map(fieldRow).join('');
+function buildNotices() {
+ const locked=snapshot.fields.find(field=>field.page===page&&field.locked)?.locked;
+ const waiting=snapshot.restart_needed??[];
+ return `${snapshot.build?`<p class="quiet-copy">${escape(t('Build'))}: ${escape(snapshot.build.label)} — ${escape(snapshot.build.detail)}. ${escape(t(snapshot.build.live?'Settings marked Applies now reach the running game.':'This build takes settings only when it starts.'))}</p>`:''}
+ ${locked?`<p class="notice-banner">${escape(locked)}</p>`:''}
+ ${waiting.length?`<p class="notice-banner" role="status">${escape(t('Restart the game to apply'))}: ${escape(waiting.map(t).join(', '))}</p>`:''}`;
+}
+function occlusionPresets() {
+ const fields=snapshot.fields.filter(field=>field.key.startsWith('ao_'));
+ if(!fields.length) return '';
+ const off=fields.some(field=>field.locked)||starting||disconnected?' disabled':'';
+ return `<section class="utility-section"><h2>${escape(t('Ambient occlusion presets'))}</h2>
+ <p>${escape(t('F8 in the game also switches ray-traced occlusion; the checkbox shows what the launcher last asked for.'))}</p>
+ <div class="actions">${Object.keys(snapshot.ao_presets??{}).map(name=>`<button data-preset="${escape(name)}"${off}>${escape(t(name))}</button>`).join('')}</div></section>`;
+}
+async function sample() {
+ if(sampling||!snapshot?.busy||disconnected||document.hidden) return;
+ sampling=true;
+ try {
+  try { gpu=JSON.parse(await bridge().Telemetry());gpuFailure=''; } catch(error) { gpu=null;gpuFailure=String(error); }
+  try { liveStatus=await call<LiveStatus>('performance.live'); } catch { liveStatus=null; }
+  const panel=document.querySelector('#live-panel');
+  if(panel) panel.innerHTML=liveSection(gpu,liveStatus,gpuFailure,t,escape);
+  const line=document.querySelector('#live-line');
+  if(line&&snapshot.busy) line.textContent=gpuFailure||statusLine(gpu,liveStatus);
+ } finally {sampling=false;}
+}
 function home() {
  const values=snapshot.settings;
  return `<section class="hero" aria-labelledby="home-title"><div class="hero-content">
@@ -158,6 +218,7 @@ function home() {
  <h2>${escape(updateHeadline(update,t))}</h2>
  ${update?.error?`<p role="alert" class="error">${escape(update.error)}</p>`:''}
  <div class="actions"><button data-page="system">${escape(t('Open updates'))}</button></div></section>`:''}
+ ${snapshot.builds?.length?`<section class="settings-page build-choice">${buildRows()}${buildNotices()}</section>`:''}
  <section class="home-bottom" aria-label="${escape(t('Launch configuration'))}">
  <div><h2>${escape(t('Launch configuration'))}</h2><dl class="configuration">
  <div><dt>${escape(t('Display'))}</dt><dd>${escape(values.display_mode)}</dd></div>
@@ -197,8 +258,12 @@ function settingsPage() {
   field.page===page));
  if(page==='achievements'&&!query) return achievementsPage();
  return `<section class="settings-page"><div class="section-heading"><div><h1>${escape(query?t('Search settings'):t(snapshot.pages.find(p=>p.id===page)!.title))}</h1>
- <p>${escape(query?`${matching.length} ${t('matching options')}`:t('Valid changes save automatically. Game settings take effect on the next launch.'))}</p></div>
- ${!query&&matching.some(f=>f.available)?`<button class="quiet" data-action="reset"${snapshot.busy||saving?' disabled':''}>${escape(t('Reset section'))}</button>`:''}</div>
+ <p>${escape(query?`${matching.length} ${t('matching options')}`:t('Valid changes save automatically. Each setting says whether a running game takes it at once or at its next start.'))}</p></div>
+ ${!query&&matching.some(f=>f.available&&!f.locked)?`<button class="quiet" data-action="reset"${snapshot.busy||saving?' disabled':''}>${escape(t('Reset section'))}</button>`:''}</div>
+ ${!query&&['graphics','performance','controls'].includes(page)?buildNotices():''}
+ ${!query&&page==='performance'&&snapshot.busy?`<section class="utility-section" id="live-panel">${liveSection(gpu,liveStatus,gpuFailure,t,escape)}</section>`:''}
+ ${!query&&['graphics','performance'].includes(page)?profileSection():''}
+ ${!query&&page==='graphics'?occlusionPresets():''}
  ${matching.length?matching.map(fieldRow).join(''):`<p class="empty-state">${escape(t('No matching settings. Try a different search.'))}</p>`}
  ${page==='performance'&&!query?timingPanel(snapshot.timing,t,escape):''}${page==='game'&&!query?patchCatalogue(snapshot.patches,escape)+gameActions():''}${page==='system'&&!query?systemActions():''}</section>`;
 }
@@ -216,8 +281,8 @@ function render() {
  <div class="sidebar-bottom"><span>${escape(snapshot.game.metadata?.TITLE_ID??'')}</span><span>v${escape(wails.info.productVersion)}</span><button class="quiet" data-link="releases">${escape(t('View releases'))}</button></div></aside>
  <main><header class="topbar"><span class="current-section">${escape(t(pageTitle))}</span><label class="search">${icon('search')}<span class="sr-only">${escape(t('Search all settings'))}</span><input id="search" type="search" placeholder="${escape(t('Search all settings'))}" value="${escape(query)}" autocomplete="off"></label><span class="session-status">${escape(t(disconnected?'Connection lost':snapshot.busy?'Running':starting?'Starting…':'Idle'))}</span></header>
  <div id="content" class="content">${page==='home'&&!query?home():settingsPage()}</div>
- <footer class="launchbar"><div><p id="feedback" class="${noticeError?'error':''}" role="status" aria-live="polite">${escape(noticeError?notice:saving?t('Saving settings…'):notice||t(snapshot.busy?'Session running. Settings are locked.':'Changes are saved automatically.'))}</p>
- <p class="launch-context">${escape(selectedBackup?t('Selected backup will be restored after confirmation.'):t('Original game files and player data are protected.'))}</p></div>
+ <footer class="launchbar"><div><p id="feedback" class="${noticeError?'error':''}" role="status" aria-live="polite">${escape(noticeError?notice:saving?t('Saving settings…'):notice||t(snapshot.busy?'Session running.':'Changes are saved automatically.'))}</p>
+ <p class="launch-context" id="live-line">${escape(snapshot.busy?statusLine(gpu,liveStatus):selectedBackup?t('Selected backup will be restored after confirmation.'):t('Original game files and player data are protected.'))}</p></div>
  <button id="launch" class="primary" data-action="play"${saving||starting||disconnected?' disabled':''}>${escape(t(snapshot.busy?'Stop':'Play'))}</button></footer></main></div>
  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-detail"><h2 id="confirm-title"></h2><p id="confirm-detail"></p><div class="actions"><button id="confirm-no">${escape(t('Cancel'))}</button><button id="confirm-yes" class="primary"></button></div></dialog>`);
  bind();
@@ -236,10 +301,15 @@ async function save(key:string,value:unknown) {
  try { await queueSettingsSave(key,value); }
  finally {saving--;render();}
 }
+function savedNotice(key:string) {
+ const applies=snapshot.fields.find(field=>field.key===key)?.applies;
+ if(!snapshot.busy) return 'Saved.';
+ return applies==='now'?'Saved — applied to the running game.':applies==='launcher'?'Saved.':'Saved — restart the game to apply.';
+}
 async function commitSetting(key:string,value:unknown) {
  try {
   snapshot=await call<Snapshot>('settings.set',{values:{[key]:value}});
-  notice=t('Saved — applies on next launch.');noticeError=false;
+  notice=t(savedNotice(key));noticeError=false;
  } catch(error) { notice=String(error);noticeError=true; }
 }
 function bind() {
@@ -253,7 +323,7 @@ function bind() {
   const field=snapshot.fields.find(f=>f.key===input.dataset.setting)!;
   let value:unknown=input.value;
   if(field.kind==='boolean') value=(input as HTMLInputElement).checked;
-  if(field.kind==='number') value=Number(input.value);
+  if(field.kind==='number'||field.kind==='range') value=Number(input.value);
   if(field.kind==='select') value=field.choices!.find(c=>String(c.value)===input.value)!.value;
   if(field.kind==='order') value=input.value.split('\n').map(x=>x.trim()).filter(Boolean);
   if(field.kind==='bindings') {
@@ -261,6 +331,21 @@ function bind() {
    value=(current:unknown)=>withBinding(current,button,source);
   }
   void save(field.key,value);
+ });
+ document.querySelectorAll<HTMLInputElement>('input[type=range]').forEach(input=>input.oninput=()=>{
+  const output=input.nextElementSibling;if(output) output.textContent=input.value;
+ });
+ document.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach(button=>button.onclick=async()=>{
+  try {
+   snapshot=await call<Snapshot>('settings.profile',{name:button.dataset.profile!});
+   notice=t(button.dataset.profile==='save'?'Saved as My settings.':savedNotice('ao_power'));noticeError=false;render();
+  } catch(error){flash(String(error),true);}
+ });
+ document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach(button=>button.onclick=async()=>{
+  try {
+   snapshot=await call<Snapshot>('settings.set',{values:snapshot.ao_presets![button.dataset.preset!]});
+   notice=t(savedNotice('ao_power'));noticeError=false;render();
+  } catch(error){flash(String(error),true);}
  });
  document.querySelectorAll<HTMLButtonElement>('[data-browse]').forEach(button=>button.onclick=async()=>{
   try{const field=snapshot.fields.find(f=>f.key===button.dataset.browse)!;const path=await bridge().Browse(field.kind);if(path) await save(field.key,path);}
@@ -307,7 +392,7 @@ async function action(name:string) {
    const started=await call<{logfile:string}>('session.start',params);
    snapshot.logfile=started.logfile;selectedBackup='';
    await refresh();
-   if(snapshot.busy) flash(t('Starting session…'));
+   if(snapshot.busy) flash(t('Session running.'));
    else if(snapshot.last_exit!==null) showCompletion([snapshot.last_exit,params.mode,false]);
    return;
    } finally {setStarting(false);}
@@ -407,6 +492,7 @@ async function start() {
   window.runtime?.EventsOn('close-requested',async()=>{
    if(await confirmAction(t('Stop and close?'),t('The current session will be stopped before the launcher closes.'),t('Stop and close'))) await bridge().ConfirmClose();
   });
+  setInterval(()=>void sample(),2000);
   setInterval(()=>{if(page==='achievements'&&!saving&&!confirmation&&!disconnected&&!document.hidden) void refresh().catch(error=>flash(String(error),true));},3000);
   // A download reports progress only through UpdateState, so keep reading it while
   // one is running and while a recovery needs the player's decision.

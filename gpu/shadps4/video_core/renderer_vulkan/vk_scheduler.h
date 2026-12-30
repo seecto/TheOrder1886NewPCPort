@@ -904,6 +904,11 @@ public:
     void WaitDeferredSignals();
 
     /// Whether a render pass with exactly this state is open.
+    /// The open render pass, or nullptr.
+    [[nodiscard]] const RenderState* ActiveRendering() const {
+        return is_rendering ? &render_state : nullptr;
+    }
+
     [[nodiscard]] bool IsRenderingWith(const RenderState& state) const {
         return is_rendering && render_state == state;
     }

@@ -25,15 +25,20 @@ void LowerPhisToRegsPass(IR::Program& program);
 void DeadCodeEliminationPass(IR::Program& program);
 /// exact integers from interpolated float varyings on GPUs without manual interpolation.
 void InterpolatedIntegerPass(IR::Program& program);
+/// reflections of the frame in the probe lookup of the lighting shaders (ORDER1886_REFLECTIONS).
+void OrderReflectionPass(IR::Program& program, bool dual_source_blending = false);
 void ConstantPropagationPass(IR::BlockList& program);
 void FlattenExtendedUserdataPass(IR::Program& program);
 void LowerDynamicReadConstPass(IR::Program& program);
 void ReadLaneEliminationPass(IR::Program& program);
+void VertexLaneIndependencePass(IR::Program& program);
 ResourceDiscoveryList ResourceDiscoverPass(IR::Program& program, const Profile& profile);
 void SampledImageUniformGuardPass(IR::Program& program, ResourceDiscoveryList& resources);
 void ResourcePatchingPass(Shader::Info& info, const ResourceDiscoveryList& sharp_usages,
                           const Profile& profile);
 void CollectShaderInfoPass(IR::Program& program, const Profile& profile);
+/// ORDER1886_SSBO_BARRIER: device memory barriers after stores to buffers that are also loaded.
+void InsertSsboStoreLoadBarrier(IR::Program& program);
 void LowerBufferFormatToRaw(IR::Program& program);
 void LowerUserClipPlanes(IR::Program& program, const RuntimeInfo& runtime_info);
 void LowerFp64ToFp32(IR::Program& program);

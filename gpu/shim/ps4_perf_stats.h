@@ -160,6 +160,9 @@ inline std::string Format(const Sample& s, unsigned mask, bool row) {
     return out;
 }
 
+/// Start before the window publishes and drain before the normal _Exit path.
+void StartRecording();
+void StopRecording();
 /// Starts the sampling thread the first time; later calls do nothing.
 void Start(const Vulkan::Instance& instance, unsigned items = DefaultItems);
 /// Completed guest flips, independently of overlay visibility or UI-only host presentations.

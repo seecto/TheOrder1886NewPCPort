@@ -165,6 +165,8 @@ using namespace Shader;
 
 struct PassInfo {
     struct PointerListCompare {
+        const IR::BlockList* blocks;
+
         bool operator()(const IR::Value& a, const IR::Value& b) const {
             // Keep order with the following criteria:
             // 1. If immediate, sort by immediate value
@@ -181,7 +183,12 @@ struct PassInfo {
                 auto a_block = a_inst->GetParent();
                 auto b_block = b_inst->GetParent();
                 if (a_block != b_block) {
-                    return a_block < b_block; // Sort by block address
+                    // This order sets both walker destinations and SPIR-V load indices.
+                    // Use the shader's block order, independent of object pool addresses.
+                    const auto pos_a = std::ranges::find(*blocks, a_block);
+                    const auto pos_b = std::ranges::find(*blocks, b_block);
+                    ASSERT(pos_a != blocks->end() && pos_b != blocks->end());
+                    return pos_a < pos_b;
                 }
 
                 auto it = a_block->Instructions().iterator_to(*a_inst);
@@ -977,7 +984,8 @@ void FlattenExtendedUserdataPass(IR::Program& program) {
         IR::Inst* ptr_lo = base->Arg(0).Inst();
         ptr_lo = pass_info.DeduplicateInstruction(ptr_lo);
 
-        auto ptr_uses_kv = pass_info.pointer_uses.try_emplace(ptr_lo, PassInfo::PtrUserList{});
+        auto ptr_uses_kv = pass_info.pointer_uses.try_emplace(
+            ptr_lo, PassInfo::PointerListCompare{&program.blocks});
         PassInfo::PtrUserList& user_list = ptr_uses_kv.first->second;
 
         user_list[inst->Arg(1)] = inst;
@@ -997,7 +1005,14 @@ void FlattenExtendedUserdataPass(IR::Program& program) {
         SetFlatbufOffset(readconst, GetFlatbufOffset(original));
     }
 
+#ifdef ORDER_CPU_TRANSLATION_TEST
+    // This test object is linked only into the isolated CPU verifier. It has
+    // no guest mappings. Never invoke a walker on a historical user-data table.
+    extern void VerifyAndSupplyFlatSnapshot(Shader::Info&);
+    VerifyAndSupplyFlatSnapshot(program.info);
+#else
     program.info.RefreshFlatBuf();
+#endif
 }
 
 static u64 ReadConstIndexUpperBound(const IR::Value& value, u32 depth = 0) {

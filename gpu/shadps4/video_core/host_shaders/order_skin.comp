@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Poses a character mesh for the ray-tracing scene as the game's vertex shaders do
+// (renderer_vulkan/vk_order_scene.h): a blend of up to eight 3x4 bone matrices, stored by rows.
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+layout(local_size_x = 64) in;
+
+struct Vertex {
+    vec3 position;
+    uint bones[4];   // uint16x8
+    uint weights[2]; // unorm8x8
+};
+layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
+layout(buffer_reference, scalar) readonly buffer Bones { vec4 row[]; };
+layout(buffer_reference, scalar) writeonly buffer Positions { vec3 p[]; };
+
+layout(push_constant) uniform Constants {
+    uvec2 vertices, bones, positions;
+    uint count;
+};
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= count) {
+        return;
+    }
+    const Vertex v = Vertices(vertices).v[i];
+    const vec4 at = vec4(v.position, 1.0);
+    const vec4 weights[2] = vec4[](unpackUnorm4x8(v.weights[0]), unpackUnorm4x8(v.weights[1]));
+    vec3 posed = vec3(0.0);
+    for (int b = 0; b < 8; ++b) {
+        const float weight = weights[b >> 2][b & 3];
+        if (weight > 0.0) {
+            const uint row = bitfieldExtract(v.bones[b >> 1], (b & 1) * 16, 16) * 3;
+            posed += weight * vec3(dot(Bones(bones).row[row], at), dot(Bones(bones).row[row + 1], at),
+                                      dot(Bones(bones).row[row + 2], at));
+        }
+    }
+    Positions(positions).p[i] = posed;
+}

@@ -2,6 +2,7 @@
  * SDK reads (LAME/Xing, VBRI, FGH), and frame decoding by FFmpeg. Header tables and the
  * metadata layouts follow shadPS4's ajm_mp3.cpp (GPL-2.0-or-later). */
 #include "runtime.h"
+#include "runtime_stall.h"
 #include <stdlib.h>
 #include <string.h>
 #include <libavcodec/avcodec.h>
@@ -118,6 +119,7 @@ void runtime_mp3_reset(Mp3Decoder *d) { if (d) avcodec_flush_buffers(d->codec); 
 /* One whole frame in, interleaved float out (max samples*channels floats). Returns samples per
  * channel (0 while the decoder buffers), or -1 for a codec error. */
 int runtime_mp3_decode(Mp3Decoder *d, const unsigned char *data, int size, float *pcm, int max_samples, int *channels) {
+    ORDER_STALL_TIME(STALL_AUDIO);
     d->packet->data=(uint8_t *)data;
     d->packet->size=size;
     if (avcodec_send_packet(d->codec,d->packet)<0) return -1;

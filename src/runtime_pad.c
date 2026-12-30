@@ -8,11 +8,13 @@
  *   IJKL d-pad (I up, K down, J left, L right). */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "runtime_stall.h"
 #include "gpu/ps4gpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
@@ -59,9 +61,12 @@ _Static_assert(__builtin_offsetof(PadData,timestamp)==80,"OrbisPadData timestamp
 _Static_assert(sizeof(ControllerInfo)==28,"OrbisPadControllerInformation layout");
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
-static int initialized, opened, sdl_ready;
+static int initialized;
+static _Atomic int opened;
+static _Atomic int sdl_ready;
 static SDL_Gamepad *gamepad;
-static size_t reads;
+static _Atomic int snapshot_mode;
+static _Atomic size_t reads;
 static uint8_t connected_count;
 
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u; }
@@ -84,17 +89,29 @@ static void map_click(PadData *d) {
     }
 }
 
-/* Opens the first gamepad SDL knows about; called under lock. */
+/* Owned by the SDL pump in snapshot mode, otherwise called under the guest lock. */
 static SDL_Gamepad *current_gamepad(void) {
+    ORDER_STALL_TIME(snapshot_mode ? STALL_PAD_WORKER : STALL_PAD);
     if (!sdl_ready) sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
     if (sdl_ready<0) return NULL;
-    if (gamepad && !SDL_GamepadConnected(gamepad)) { SDL_CloseGamepad(gamepad); gamepad=NULL; }
+    if (gamepad) {
+        ORDER_PAD_TIME("connected");
+        if (!SDL_GamepadConnected(gamepad)) { SDL_CloseGamepad(gamepad); gamepad=NULL; }
+    }
     if (!gamepad) {
         int count=0;
-        SDL_JoystickID *ids=SDL_GetGamepads(&count);
+        SDL_JoystickID *ids;
+        {
+            ORDER_PAD_TIME("enumerate");
+            ids=SDL_GetGamepads(&count);
+        }
         if (ids && count>0) {
+            ORDER_PAD_TIME("open");
             gamepad=SDL_OpenGamepad(ids[0]);
-            if (gamepad) { ++connected_count; printf("Runtime: gamepad connected: %s\n",SDL_GetGamepadName(gamepad)); }
+            if (gamepad) {
+                if (!++connected_count) ++connected_count;
+                printf("Runtime: gamepad connected: %s\n",SDL_GetGamepadName(gamepad));
+            }
         }
         SDL_free(ids);
     }
@@ -273,16 +290,7 @@ static void load_button_maps(void) {
 static void key_axis(uint8_t *axis, bool negative, bool positive) {
     if (negative || positive) *axis=(uint8_t)(128-(negative ? 128 : 0)+(positive ? 127 : 0));
 }
-static void sample_host(PadData *d) {
-    memset(d,0,sizeof(*d));
-    d->left_x=d->left_y=d->right_x=d->right_y=128;
-    d->orientation[3]=1.0f;
-    d->connected=1; d->connected_count=connected_count ? connected_count : 1;
-    d->timestamp=now_us();
-    SDL_Gamepad *g=current_gamepad();
-    if (ps4gpu_overlay_captures_input()) return; /* settings menu open: neutral input */
-    const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
-    load_button_maps();
+static void sample_gamepad(PadData *d, SDL_Gamepad *g) {
     if (g) {
         for (size_t i=0;i<pad_map.count;++i)
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
@@ -305,6 +313,104 @@ static void sample_host(PadData *d) {
                 }
             }
         }
+    }
+}
+
+static void neutral(PadData *d) {
+    memset(d,0,sizeof(*d));
+    d->left_x=d->left_y=d->right_x=d->right_y=128;
+    d->orientation[3]=1.0f;
+    d->connected=1;
+    d->connected_count=1;
+}
+
+/* The window thread already pumps SDL every 2 ms. Keep all joystick calls on
+ * that thread in snapshot mode. No SDL work or file access under snapshot_lock.
+ * A blocked device must not keep a stick or trigger pressed indefinitely. */
+enum { PAD_MAX_AGE_US = 50000, PAD_RETRY_US = 8000 };
+typedef struct { PadData data; uint64_t when; bool present; } PadSnapshot;
+static pthread_mutex_t snapshot_lock=PTHREAD_MUTEX_INITIALIZER;
+static PadSnapshot published, cached;
+static uint64_t retry_us;
+static _Atomic uint64_t rumble_request;
+
+void runtime_pad_pump(void) {
+    static bool configured;
+    if (!configured) {
+        const char *option=getenv("ORDER1886_PAD_SNAPSHOT");
+        if (option && !strcmp(option,"1")) {
+            load_button_maps();
+            snapshot_mode=1;
+            puts("Runtime: pad snapshot enabled (window thread, 50 ms expiry)");
+        }
+        configured=true;
+        return; /* allow the window to signal readiness before probing */
+    }
+    if (!snapshot_mode) return;
+    const uint64_t now=now_us();
+    if (!gamepad && now<retry_us) return;
+    SDL_Gamepad *g=current_gamepad();
+    PadSnapshot next={0};
+    neutral(&next.data);
+    next.present=g!=NULL;
+    next.data.connected_count=connected_count ? connected_count : 1;
+    sample_gamepad(&next.data,g);
+    next.when=now_us();
+    retry_us=g ? 0 : next.when+PAD_RETRY_US;
+    /* Commands reference a published sample. Exchange before the next
+     * publication and reject starts after a stalled pump or a reconnect.
+     * Always honour a stop, even while the last sample is stale. */
+    const uint64_t command=atomic_exchange(&rumble_request,0);
+    const bool fresh=published.present && next.when>=published.when &&
+                     next.when-published.when<=PAD_MAX_AGE_US;
+    pthread_mutex_lock(&snapshot_lock);
+    published=next;
+    pthread_mutex_unlock(&snapshot_lock);
+    if (g && command && (!(uint32_t)command ||
+        (fresh && (uint8_t)(command>>32)==connected_count)))
+        SDL_RumbleGamepad(g,(uint16_t)command,(uint16_t)(command>>16),1000);
+}
+
+/* Consumers hold the existing guest pad lock. Never wait for the producer. */
+static bool read_snapshot(PadData *d) {
+    if (!pthread_mutex_trylock(&snapshot_lock)) {
+        cached=published;
+        pthread_mutex_unlock(&snapshot_lock);
+    }
+    const uint64_t now=now_us();
+    if (cached.present && now>=cached.when && now-cached.when<=PAD_MAX_AGE_US) {
+        *d=cached.data;
+        return true;
+    }
+    neutral(d);
+    if (cached.data.connected_count) d->connected_count=cached.data.connected_count;
+    return false;
+}
+
+static void sample_host(PadData *d) {
+    neutral(d);
+    SDL_Gamepad *g=NULL;
+    const bool snapshot=snapshot_mode;
+    if (!snapshot) {
+        d->connected_count=connected_count ? connected_count : 1;
+        g=current_gamepad();
+    }
+    d->timestamp=now_us();
+    if (ps4gpu_overlay_captures_input()) {
+        if (snapshot) {
+            PadData state;
+            read_snapshot(&state);
+            d->connected_count=state.connected_count;
+        }
+        return;
+    }
+    const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
+    if (snapshot) {
+        read_snapshot(d);
+        d->timestamp=now_us();
+    } else {
+        load_button_maps();
+        sample_gamepad(d,g);
     }
     /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
      * follows the keys only while one of them is held. */
@@ -436,6 +542,35 @@ static void replay_sample(PadData *d) {
 /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
  * name) stay hidden until released: the game would take them as a new press. */
 static int hold_after_capture;
+uint64_t volatile runtime_mash_seen;
+/* Button mash assist: while the game's meter runs, each real press of a face button becomes
+ * several, one every MASH_CYCLE_MS so that the game sees each. Nothing is pressed unprompted. */
+#ifdef _WIN32
+#define MASH_CYCLE_MS 64
+__declspec(dllimport) unsigned long long __stdcall GetTickCount64(void);
+static void mash_assist(PadData *d) {
+    static const uint32_t buttons[4]={BTN_TRIANGLE,BTN_CIRCLE,BTN_CROSS,BTN_SQUARE};
+    static struct { int held, owed; uint64_t since; } state[4];
+    const uint64_t now=GetTickCount64();
+    const int times=ps4gpu_mash_assist();
+    const int live=times>1 && runtime_mash_seen && now-runtime_mash_seen<=250;
+    for (int i=0;i<4;++i) {
+        const int held=(d->buttons&buttons[i])!=0;
+        const int pressed=held && !state[i].held;
+        state[i].held=held;
+        if (!live) { state[i].owed=0; continue; }
+        while (state[i].owed && now-state[i].since>=MASH_CYCLE_MS) --state[i].owed, state[i].since+=MASH_CYCLE_MS;
+        if (pressed) {
+            if (!state[i].owed) state[i].since=now;
+            state[i].owed+=times;
+            if (state[i].owed>2*times) state[i].owed=2*times;
+        }
+        if (!state[i].owed) continue;
+        if (now-state[i].since<MASH_CYCLE_MS/2) d->buttons|=buttons[i];
+        else d->buttons&=~buttons[i];
+    }
+}
+#endif
 static void sample(PadData *d) {
     sample_host(d);
     if (ps4gpu_overlay_captures_input()) { hold_after_capture=1; return; }
@@ -448,6 +583,9 @@ static void sample(PadData *d) {
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
     map_click(d);
+#ifdef _WIN32
+    mash_assist(d);
+#endif
     if (hold_after_capture) {
         if (d->buttons) { d->buttons=0; d->touch_count=0; }
         else hold_after_capture=0;
@@ -470,9 +608,14 @@ static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const voi
 }
 static ABI int32_t pad_close(int32_t handle) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
-    opened=0; return 0;
+    pthread_mutex_lock(&lock);
+    opened=0;
+    if (snapshot_mode) rumble_request=1ull<<40;
+    pthread_mutex_unlock(&lock);
+    return 0;
 }
 static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
+    ORDER_PAD_TIME("pad_read_state");
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!data) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
@@ -488,6 +631,7 @@ static ABI int32_t pad_read(int32_t handle, PadData *data, int32_t count) {
     return 1;
 }
 static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
+    ORDER_PAD_TIME("pad_info");
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!info) return ERR_INVALID_ARG;
     memset(info,0,sizeof(*info));
@@ -495,19 +639,35 @@ static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
     info->dead_zone_left=info->dead_zone_right=2;
     info->connection_type=0; info->connected=1; info->device_class=0;
     pthread_mutex_lock(&lock);
-    current_gamepad();
-    info->connected_count=connected_count ? connected_count : 1;
+    if (snapshot_mode) {
+        PadData data;
+        read_snapshot(&data);
+        info->connected_count=data.connected_count;
+    } else {
+        current_gamepad();
+        info->connected_count=connected_count ? connected_count : 1;
+    }
     pthread_mutex_unlock(&lock);
     return 0;
 }
 static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
+    ORDER_PAD_TIME("pad_vibration");
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!param) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
-    SDL_Gamepad *g=current_gamepad();
     /* The menu's vibration strength scales the game's motors (0: off). */
     const unsigned percent=(unsigned)ps4gpu_vibration_percent();
-    if (g) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257u*percent/100u),(uint16_t)(param[1]*257u*percent/100u),1000);
+    const uint16_t low=(uint16_t)(param[0]*257u*percent/100u);
+    const uint16_t high=(uint16_t)(param[1]*257u*percent/100u);
+    if (snapshot_mode) {
+        PadData data;
+        if (!low && !high) rumble_request=1ull<<40;
+        else if (opened && read_snapshot(&data))
+            rumble_request=(1ull<<40)|((uint64_t)data.connected_count<<32)|((uint64_t)high<<16)|low;
+    } else {
+        SDL_Gamepad *g=current_gamepad();
+        if (g) SDL_RumbleGamepad(g,low,high,1000);
+    }
     pthread_mutex_unlock(&lock);
     return 0;
 }
@@ -528,7 +688,10 @@ static const RuntimeExport exports[]={
     {"scePadSetMotionSensorState",pad_ok_handle_flag},
 };
 uintptr_t runtime_pad_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
-void runtime_pad_report(void) { printf("Runtime: pad reads=%zu, gamepad=%s\n",reads,gamepad ? SDL_GetGamepadName(gamepad) : "none"); }
+void runtime_pad_report(void) {
+    printf("Runtime: pad reads=%zu, gamepad=%s\n",(size_t)reads,
+           snapshot_mode ? "snapshot" : gamepad ? SDL_GetGamepadName(gamepad) : "none");
+}
 
 /* probe --gamepad: runs before any game state exists, so it uses its own SDL gamepad and leaves
  * the lock and statics above alone. run.py parses this line; keep the format. */

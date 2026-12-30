@@ -6,6 +6,7 @@
 static const char *fixture_root;
 static char mounted_path[700];
 const char *runtime_file_user_dir(void) { return fixture_root; }
+const char *runtime_file_save_dir(void) { return runtime_file_user_dir(); }
 int runtime_file_mount(const char *guest,const char *host) {
     assert(!strcmp(guest,"/savedata0"));
     snprintf(mounted_path,sizeof(mounted_path),"%s",host);

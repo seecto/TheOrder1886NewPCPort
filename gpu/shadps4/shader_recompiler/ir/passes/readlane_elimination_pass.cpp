@@ -179,4 +179,22 @@ void ReadLaneEliminationPass(IR::Program& program) {
     }
 }
 
+// A vertex shader reads another lane only to group the vertices of one instance together (the
+// PS4 compiler's waterfall loop). Which vertices share a subgroup on this GPU is not fixed, so
+// each vertex uses its own value: the loop then finishes on its first pass.
+void VertexLaneIndependencePass(IR::Program& program) {
+    if (program.info.sw_stage != SwStage::Vertex || program.info.replay_lane_reads) {
+        return;
+    }
+    for (IR::Block* const block : program.blocks) {
+        for (IR::Inst& inst : block->Instructions()) {
+            const auto op = inst.GetOpcode();
+            if (op == IR::Opcode::ReadFirstLane ||
+                (op == IR::Opcode::ReadLane && !inst.Arg(1).IsImmediate())) {
+                inst.ReplaceUsesWith(inst.Arg(0));
+            }
+        }
+    }
+}
+
 } // namespace Shader::Optimization

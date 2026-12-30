@@ -5,6 +5,7 @@
 
 static int file_calls;
 const char *runtime_file_user_dir(void) { ++file_calls; return "unused-save-fixture"; }
+const char *runtime_file_save_dir(void) { return runtime_file_user_dir(); }
 int runtime_file_mount(const char *guest,const char *host) { (void)guest; (void)host; ++file_calls; return 0; }
 void runtime_file_unmount(const char *guest) { (void)guest; ++file_calls; }
 #ifdef _WIN32

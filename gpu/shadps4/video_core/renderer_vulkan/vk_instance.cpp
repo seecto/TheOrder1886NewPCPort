@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <boost/container/static_vector.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -13,11 +14,13 @@
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
 #include "video_core/amdgpu/ps4_msaa.h"
+#include "video_core/order_memory_policy.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_amd_paths.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_upscale_providers.h"
+#include "order_gpu_select.h"
 #include "video_core/renderer_vulkan/vk_vertex_input_policy.h"
 
 #include <vk_mem_alloc.h>
@@ -25,6 +28,19 @@
 namespace Vulkan {
 
 namespace {
+
+/// Says in words what the card or driver lacks before the assertion stops the run: the launcher
+/// shows the runtime's STOP line. Returns `present`.
+bool Require(bool present, const char* what) {
+    if (!present) {
+        std::printf("STOP: the graphics card or its driver lacks %s, which this game's renderer "
+                    "needs. Update the graphics driver; if that does not help, this card is not "
+                    "supported.\n",
+                    what);
+        std::fflush(stdout);
+    }
+    return present;
+}
 
 std::vector<vk::PhysicalDevice> EnumeratePhysicalDevices(vk::UniqueInstance& instance) {
     auto [devices_result, devices] = instance->enumeratePhysicalDevices();
@@ -129,6 +145,26 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
         physical_device_index = -1;
     }
 
+    // ORDER1886_GPU_UUID names the adapter; unset, unusable or absent keeps the selection above.
+    if (const char* wanted = std::getenv("ORDER1886_GPU_UUID"); wanted && wanted[0]) {
+        std::vector<OrderGpu::Uuid> uuids;
+        for (auto const& physical : physical_devices) {
+            const auto chain = physical.getProperties2<vk::PhysicalDeviceProperties2,
+                                                       vk::PhysicalDeviceIDProperties>();
+            const auto& id = chain.get<vk::PhysicalDeviceIDProperties>().deviceUUID;
+            std::copy(id.begin(), id.end(), uuids.emplace_back().begin());
+        }
+        const auto uuid = OrderGpu::ParseUuid(wanted);
+        const int found = uuid ? OrderGpu::Find(uuids, *uuid) : -1;
+        if (found >= 0) {
+            std::printf("GPU: GPU %d chosen by ORDER1886_GPU_UUID\n", found);
+            physical_device_index = found;
+        } else {
+            std::printf("GPU: ORDER1886_GPU_UUID %s; keeping the usual selection\n",
+                        uuid ? "names no device in the list" : "is not 32 hex digits");
+        }
+    }
+
     if (physical_device_index < 0) {
         std::vector<
             std::tuple<size_t, vk::PhysicalDeviceProperties2, vk::PhysicalDeviceMemoryProperties>>
@@ -187,7 +223,7 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
     properties = physical_device.getProperties();
     memory_properties = physical_device.getMemoryProperties();
     CollectDeviceParameters();
-    ASSERT_MSG(properties.apiVersion >= TargetVulkanApiVersion,
+    ASSERT_MSG(Require(properties.apiVersion >= TargetVulkanApiVersion, "Vulkan 1.3"),
                "Vulkan {}.{} is required, but only {}.{} is supported by device!",
                VK_VERSION_MAJOR(TargetVulkanApiVersion), VK_VERSION_MINOR(TargetVulkanApiVersion),
                VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion));
@@ -202,7 +238,11 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
                        VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
             });
     }
-    CreateDevice();
+    if (!CreateDevice()) {
+        // Construction failure unwinds the unique device/instance handles without running
+        // Instance::~Instance against a missing device or an uninitialized allocator.
+        throw std::runtime_error("Failed to create Vulkan logical device");
+    }
     CollectPhysicalMemoryInfo();
     CollectImageFormatInfo();
     CollectToolingInfo();
@@ -322,25 +362,40 @@ bool Instance::CreateDevice() {
     };
 
     // Required
-    ASSERT_MSG(add_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
+    ASSERT_MSG(Require(add_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
+                       VK_KHR_SWAPCHAIN_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-    ASSERT_MSG(add_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
+    ASSERT_MSG(Require(add_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
+                       VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
-    ASSERT_MSG(add_extension(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME),
+    ASSERT_MSG(Require(add_extension(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME),
+                       VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}",
                VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME);
-    ASSERT_MSG(add_extension(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME),
+    ASSERT_MSG(Require(add_extension(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME),
+                       VK_EXT_ROBUSTNESS_2_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
 
     const auto robustness2_features = feature_chain.get<vk::PhysicalDeviceRobustness2FeaturesEXT>();
-    ASSERT_MSG(robustness2_features.robustBufferAccess2,
+    ASSERT_MSG(Require(robustness2_features.robustBufferAccess2, "robustBufferAccess2"),
                "Required Vulkan feature unavailable: robustBufferAccess2");
-    ASSERT_MSG(robustness2_features.robustImageAccess2,
+    ASSERT_MSG(Require(robustness2_features.robustImageAccess2, "robustImageAccess2"),
                "Required Vulkan feature unavailable: robustImageAccess2");
-    ASSERT_MSG(robustness2_features.nullDescriptor,
+    ASSERT_MSG(Require(robustness2_features.nullDescriptor, "nullDescriptor"),
                "Required Vulkan feature unavailable: nullDescriptor");
 
     // Optional
+    const char* fault_request = std::getenv("ORDER1886_DEVICE_FAULT");
+    if (fault_request && std::string_view{fault_request} == "1") {
+        if (add_extension(VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
+            const auto supported = physical_device.getFeatures2<
+                vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceFaultFeaturesEXT>();
+            device_fault_reporting =
+                supported.get<vk::PhysicalDeviceFaultFeaturesEXT>().deviceFault;
+        }
+        std::printf("GPU fault diagnostics: VK_EXT_device_fault %s\n",
+                    device_fault_reporting ? "enabled" : "unavailable; no fault query possible");
+    }
     maintenance_5 = add_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
     pipeline_binaries = PipelineBinaryCacheRequested() && maintenance_5 &&
         feature_chain.get<vk::PhysicalDeviceMaintenance5FeaturesKHR>().maintenance5 &&
@@ -457,6 +512,62 @@ bool Instance::CreateDevice() {
     }
     // Spelled out: the extension's macros live in vulkan_win32.h, which only vk_platform.cpp sees.
     full_screen_exclusive = full_screen_exclusive && add_extension("VK_EXT_full_screen_exclusive");
+    // T0 pacing experiments only: ORDER1886_PRESENT_MODE=fifo_latest_ready needs this device
+    // feature; nothing is enabled unless that diagnostic mode is requested.
+    if (const char* mode = std::getenv("ORDER1886_PRESENT_MODE");
+        mode && std::string_view{mode} == "fifo_latest_ready" &&
+        std::ranges::find(available_extensions,
+                          std::string{VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME}) !=
+            available_extensions.end()) {
+        const auto latest_chain = physical_device.getFeatures2<
+            vk::PhysicalDeviceFeatures2, vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR>();
+        fifo_latest_ready =
+            latest_chain.get<vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR>()
+                .presentModeFifoLatestReady &&
+            add_extension(VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
+    }
+    // Separate T2 feature gate. CPU tracing alone must not change WSI feature enablement.
+    // No present-completion observer is implemented yet; enabling features is not scanout proof.
+    if (const char* wait = std::getenv("ORDER1886_PRESENT_WAIT");
+        wait && std::string_view{wait} == "1") {
+        const auto has_ext = [&](std::string_view name) {
+            return std::ranges::find(available_extensions, std::string{name}) !=
+                   available_extensions.end();
+        };
+        if (has_ext(VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+            has_ext(VK_KHR_PRESENT_WAIT_EXTENSION_NAME)) {
+            const auto wait_chain = physical_device.getFeatures2<
+                vk::PhysicalDeviceFeatures2, vk::PhysicalDevicePresentIdFeaturesKHR,
+                vk::PhysicalDevicePresentWaitFeaturesKHR>();
+            present_wait =
+                wait_chain.get<vk::PhysicalDevicePresentIdFeaturesKHR>().presentId &&
+                wait_chain.get<vk::PhysicalDevicePresentWaitFeaturesKHR>().presentWait &&
+                add_extension(VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+                add_extension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+        }
+    }
+    // NVIDIA Reflex. Enabling it changes nothing until a swapchain asks for latency mode.
+    {
+        const auto has_ext = [&](std::string_view name) {
+            return std::ranges::find(available_extensions, name) != available_extensions.end();
+        };
+        if (has_ext(VK_NV_LOW_LATENCY_2_EXTENSION_NAME) &&
+            has_ext(VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+            feature_chain.get<vk::PhysicalDeviceVulkan12Features>().timelineSemaphore &&
+            physical_device
+                .getFeatures2<vk::PhysicalDeviceFeatures2,
+                              vk::PhysicalDevicePresentIdFeaturesKHR>()
+                .get<vk::PhysicalDevicePresentIdFeaturesKHR>()
+                .presentId) {
+            // Present wait may have enabled present_id already.
+            const bool has_id = std::ranges::any_of(enabled_extensions, [](const char* name) {
+                return std::string_view{name} == VK_KHR_PRESENT_ID_EXTENSION_NAME;
+            });
+            low_latency = (has_id || add_extension(VK_KHR_PRESENT_ID_EXTENSION_NAME)) &&
+                          add_extension(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
+        }
+        std::printf("Reflex: VK_NV_low_latency2 %s\n", low_latency ? "available" : "unavailable");
+    }
     shader_clock = add_extension(VK_KHR_SHADER_CLOCK_EXTENSION_NAME);
     if (shader_clock) {
         shader_clock_features = feature_chain.get<vk::PhysicalDeviceShaderClockFeaturesKHR>();
@@ -507,6 +618,7 @@ bool Instance::CreateDevice() {
                 return family.queueCount && (family.queueFlags & vk::QueueFlagBits::eSparseBinding);
             });
         if (sparse_family == family_properties.end()) {
+            Require(false, "a sparse-binding queue");
             return false;
         }
         sparse_queue_family_index = static_cast<u32>(sparse_family - family_properties.begin());
@@ -524,7 +636,46 @@ bool Instance::CreateDevice() {
     const auto vk11_features = feature_chain.get<vk::PhysicalDeviceVulkan11Features>();
     vk12_features = feature_chain.get<vk::PhysicalDeviceVulkan12Features>();
     vk13_features = feature_chain.get<vk::PhysicalDeviceVulkan13Features>();
+    // T7a platform control: query the complete bundle before adding any extension.
+    // No ray-tracing pipeline, SBT, shader-object, or guest resource path is enabled.
+    bool admit_ray_query = false;
+    const auto wanted = [](const char* name) {
+        const char* request = std::getenv(name);
+        return request && std::string_view{request} == "1";
+    };
+    if (wanted("ORDER1886_RT") || wanted("ORDER1886_RAY_QUERY_CONTROL")) {
+        const auto has_extension = [&](std::string_view name) {
+            return std::ranges::find(available_extensions, name) != available_extensions.end();
+        };
+        if (has_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+            has_extension(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+            has_extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) &&
+            vk12_features.bufferDeviceAddress &&
+            (family_properties[queue_family_index].queueFlags & vk::QueueFlagBits::eCompute)) {
+            const auto query_features = physical_device.getFeatures2<
+                vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceAccelerationStructureFeaturesKHR,
+                vk::PhysicalDeviceRayQueryFeaturesKHR>();
+            admit_ray_query =
+                query_features.get<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>()
+                    .accelerationStructure &&
+                query_features.get<vk::PhysicalDeviceRayQueryFeaturesKHR>().rayQuery;
+            if (admit_ray_query) {
+                const auto query_properties = physical_device.getProperties2<
+                    vk::PhysicalDeviceProperties2,
+                    vk::PhysicalDeviceAccelerationStructurePropertiesKHR>();
+                ray_query_props =
+                    query_properties.get<vk::PhysicalDeviceAccelerationStructurePropertiesKHR>();
+                add_extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+                add_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+                add_extension(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+            }
+        }
+        if (!admit_ray_query) {
+            LOG_WARNING(Render_Vulkan, "Ray-query control refused: optional capability bundle unavailable");
+        }
+    }
     // The upscaler the launcher selected may need its own device extensions (DLSS does).
+    const std::size_t renderer_extension_count = enabled_extensions.size();
     EnableSelectedProviderDeviceExtensions(
         static_cast<VkInstance>(*instance), static_cast<VkPhysicalDevice>(physical_device),
         [&](std::string_view extension) {
@@ -606,6 +757,10 @@ bool Instance::CreateDevice() {
             .maintenance4 = vk13_features.maintenance4,
         },
         // Extensions
+        vk::PhysicalDeviceFaultFeaturesEXT{
+            .deviceFault = device_fault_reporting,
+            .deviceFaultVendorBinary = false,
+        },
         vk::PhysicalDeviceCustomBorderColorFeaturesEXT{
             .customBorderColors = true,
             .customBorderColorWithoutFormat = true,
@@ -696,7 +851,37 @@ bool Instance::CreateDevice() {
         vk::PhysicalDevicePipelineExecutablePropertiesFeaturesKHR{
             .pipelineExecutableInfo = pipeline_executable_features.pipelineExecutableInfo,
         },
+        vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR{
+            .presentModeFifoLatestReady = true,
+        },
+        vk::PhysicalDevicePresentIdFeaturesKHR{
+            .presentId = true,
+        },
+        vk::PhysicalDevicePresentWaitFeaturesKHR{
+            .presentWait = true,
+        },
+        vk::PhysicalDeviceAccelerationStructureFeaturesKHR{
+            .accelerationStructure = true,
+        },
+        vk::PhysicalDeviceRayQueryFeaturesKHR{
+            .rayQuery = true,
+        },
     };
+    if (!device_fault_reporting)
+        device_chain.unlink<vk::PhysicalDeviceFaultFeaturesEXT>();
+    if (!admit_ray_query) {
+        device_chain.unlink<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>();
+        device_chain.unlink<vk::PhysicalDeviceRayQueryFeaturesKHR>();
+    }
+    if (!fifo_latest_ready) {
+        device_chain.unlink<vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR>();
+    }
+    if (!present_wait && !low_latency) {
+        device_chain.unlink<vk::PhysicalDevicePresentIdFeaturesKHR>();
+    }
+    if (!present_wait) {
+        device_chain.unlink<vk::PhysicalDevicePresentWaitFeaturesKHR>();
+    }
     if (!pipeline_executable_properties) {
         device_chain.unlink<vk::PhysicalDevicePipelineExecutablePropertiesFeaturesKHR>();
     }
@@ -763,11 +948,27 @@ bool Instance::CreateDevice() {
 #endif
 
     auto [device_result, dev] = physical_device.createDeviceUnique(device_chain.get());
+    if (device_result != vk::Result::eSuccess &&
+        enabled_extensions.size() > renderer_extension_count) {
+        // A driver can list the provider's extensions while a part they need is missing or
+        // old. The upscaler is optional: create the device without them. As Supermedo/
+        // bloodborne_pc 17b8264 (vk_instance.cpp).
+        LOG_WARNING(Render_Vulkan,
+                    "Device creation with the upscaler's extensions failed: {}; retrying without",
+                    vk::to_string(device_result));
+        RejectSelectedProviderDeviceExtensions();
+        enabled_extensions.resize(renderer_extension_count);
+        device_chain.get().enabledExtensionCount = static_cast<u32>(enabled_extensions.size());
+        auto retry = physical_device.createDeviceUnique(device_chain.get());
+        device_result = retry.result;
+        dev = std::move(retry.value);
+    }
     if (device_result != vk::Result::eSuccess) {
         LOG_CRITICAL(Render_Vulkan, "Failed to create device: {}", vk::to_string(device_result));
         return false;
     }
     device = std::move(dev);
+    ray_query_control = admit_ray_query;
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
     pipeline_binaries =
@@ -876,7 +1077,7 @@ void Instance::CollectPhysicalMemoryInfo() {
     const size_t num_props = memory_props.memoryHeapCount;
     total_memory_budget = 0;
     u64 device_initial_usage = 0;
-    u64 local_memory = 0;
+    device_local_memory = 0;
     for (size_t i = 0; i < num_props; ++i) {
         const bool is_device_local =
             (memory_props.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) !=
@@ -887,7 +1088,7 @@ void Instance::CollectPhysicalMemoryInfo() {
         }
         valid_heaps.push_back(i);
         if (is_device_local) {
-            local_memory += memory_props.memoryHeaps[i].size;
+            device_local_memory += memory_props.memoryHeaps[i].size;
         }
         if (supports_memory_budget) {
             device_initial_usage += budget.heapUsage[i];
@@ -901,12 +1102,20 @@ void Instance::CollectPhysicalMemoryInfo() {
         // We reserve some memory for the system.
         const u64 system_memory = std::min<u64>(total_memory_budget / 8, 1_GB);
         total_memory_budget -= system_memory;
-        return;
+    } else {
+        // Leave at least 8 GB for the system on integrated GPUs.
+        const s64 available_memory =
+            static_cast<s64>(total_memory_budget - device_initial_usage);
+        total_memory_budget = static_cast<u64>(
+            std::max<s64>(available_memory - 8_GB, static_cast<s64>(device_local_memory)));
     }
-    // Leave at least 8 GB for the system on integrated GPUs.
-    const s64 available_memory = static_cast<s64>(total_memory_budget - device_initial_usage);
-    total_memory_budget =
-        static_cast<u64>(std::max<s64>(available_memory - 8_GB, static_cast<s64>(local_memory)));
+    const char* rules = IsIntegrated() ? "integrated GPU"
+                        : VideoCore::MemoryPolicy::LowVram(false, device_local_memory)
+                            ? "smaller card"
+                            : "standard";
+    std::printf("GPU memory: %llu MiB device-local, start budget %llu MiB; %s rules\n",
+                static_cast<unsigned long long>(device_local_memory >> 20),
+                static_cast<unsigned long long>(total_memory_budget >> 20), rules);
 }
 
 void Instance::CollectImageFormatInfo() {

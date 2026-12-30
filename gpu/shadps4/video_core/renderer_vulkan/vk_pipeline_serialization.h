@@ -36,6 +36,8 @@ vk::ResultValue<vk::UniquePipeline> CreateCachedGraphicsPipeline(
     const GraphicsPipelineKey& key, const vk::PipelineBinaryKeyKHR& global_key,
     const std::filesystem::path& directory);
 void ReportPipelineBinaryCache();
+void NoteLevelPipeline(const GraphicsPipelineKey& key);
+void NoteLevelPipeline(const ComputePipelineKey& key);
 vk::ResultValue<vk::UniquePipeline> CreateCachedComputePipeline(
     vk::Device device, vk::PipelineCache cache, const vk::ComputePipelineCreateInfo& info,
     const ComputePipelineKey& key, const vk::PipelineBinaryKeyKHR& global_key,
@@ -48,6 +50,11 @@ void RegisterPipelineData(const GraphicsPipelineKey& key, u64 hash,
 void RegisterShaderMeta(const Shader::Info& info, const Shader::Info& effective_info,
                         const std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
                         const Shader::StageSpecialization& spec, size_t perm_hash, size_t perm_idx);
-void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx);
+void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, u64 variant_hash);
+std::vector<u8> EncodeShaderMeta(const Shader::Info& info, const Shader::Info& effective_info,
+                                 const Shader::StageSpecialization& spec, u64 perm_hash, size_t perm_idx);
+bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info, Shader::Info& effective_info,
+                    std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
+                    Shader::StageSpecialization& spec, size_t& perm_idx, u64* variant_hash);
 
 } // namespace Vulkan

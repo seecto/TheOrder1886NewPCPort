@@ -3,6 +3,7 @@
 import sys
 
 from launcher.order1886_lang import LANGUAGES
+from scripts.order1886_live import AO_SETTINGS, LIVE_KEYS
 from scripts.order1886_input import BUTTONS, UNBOUND
 
 PAGES = [
@@ -29,7 +30,7 @@ FIELDS = []
 def field(key, label, page, kind, default, description, choices=None, reason="", **limits):
     item = dict(key=key, label=label, page=page, kind=kind, default=default,
                 description=description, available=not bool(reason), reason=reason,
-                apply="next_launch", **limits)
+                apply="live" if key in LIVE_KEYS else "next_launch", **limits)
     if choices is not None:
         item["choices"] = [
             dict(value=value, label=title, available=not bool(why), reason=why)
@@ -38,6 +39,11 @@ def field(key, label, page, kind, default, description, choices=None, reason="",
     FIELDS.append(item)
 
 
+# Filled in by the worker from the workspace's releases; absent in a plain installation.
+field("build", "Build", "home", "dynamic", "development",
+      "The development runtime of this source tree, or a local release started with its own script.")
+field("release_script", "Release variant", "home", "dynamic", "",
+      "Which of the release's Play scripts to run.")
 field("game_dir", "Game folder", "game", "directory", "", "Select your extracted game folder (any edition: CUSA00076, CUSA00035, CUSA00070, CUSA00100, CUSA00670 or CUSA00785). Original files remain unchanged.")
 field("runtime", "Runtime executable", "system", "file", "", "Leave empty to use the installation's verified Order runtime.")
 field("trophy_key", "Trophy key", "achievements", "secret", "",
@@ -56,6 +62,26 @@ field("render_width", "Render resolution", "graphics", "select", 1920,
 field("custom_render_width", "Custom render width", "graphics", "number", 3200,
       "Used when Render resolution is Custom: a multiple of 16 from 1280 to 4880 (4192 with 16:9 framing).",
       minimum=1280, maximum=4880, multiple=16)
+field("temporal", "Temporal anti-aliasing", "graphics", "select", "off",
+      "Replaces the game's own temporal anti-aliasing at the size the game renders. Upscaling stays Linear while it works.",
+      [("off", "The game's own", ""), ("dlss", "NVIDIA DLAA", "" if sys.platform == "win32" else DLSS_LINUX),
+       ("fsr3", "AMD FSR 3.1 (native AA)", "" if sys.platform == "win32" else FSR3_LINUX)])
+field("shadow_quality", "Shadow maps", "graphics", "select", "original",
+      "High doubles the shadow map size in a prepared copy of the executable.",
+      [("original", "Original", ""), ("high", "High", "")])
+field("reflections", "Reflections", "graphics", "boolean", False, "The port's screen-space reflections.")
+field("reflection_strength", "Reflection strength", "graphics", "range", 1.0,
+      "Screen-space reflections on wet ground and water: 0 leaves only the game's own, 1 is full. Needs Reflections on.",
+      minimum=0.0, maximum=1.0, multiple=0.05)
+field("ambient_occlusion", "Ambient occlusion", "graphics", "boolean", False,
+      "The port's ambient occlusion. Ray tracing and its controls below need this on.")
+field("ray_traced_ambient", "Ray-traced ambient occlusion", "graphics", "boolean", True,
+      "Occlusion from rays instead of the screen. F8 in the game switches it too.")
+for name, label, hint, low, high, step, default in AO_SETTINGS:
+    field("ao_" + name, "Occlusion: " + label[0].lower() + label[1:], "graphics", "range", default, hint,
+          minimum=low, maximum=high, multiple=step)
+field("player_paths", "Player performance paths", "performance", "boolean", False,
+      "Level recipes and preload, menu read-ahead and caches, pad snapshot, Mailbox pacing and staging prewarm: the set the tested profile runs with.")
 field("presentation_filter", "Upscaling", "graphics", "select", "fsr1", "Choose Linear / no FSR for the original-resolution path. AMD FSR 3.1 or NVIDIA DLAA replaces the game's own temporal anti-aliasing at the game's render size, then FSR 1 scales the result to the output. DLAA needs an NVIDIA GeForce RTX GPU; on any other GPU the game's own anti-aliasing stays and the session log says why. Presentation scaling does not establish native internal resolution: the scene renders at the size the game chooses, and larger output is not native 4K (docs/order1886-resolution.md).",
       [("linear", "Linear / no FSR", ""), ("fsr1", "FSR 1", ""),
        ("fsr3", "AMD FSR 3.1 (native AA) + FSR 1", "" if sys.platform == "win32" else FSR3_LINUX),

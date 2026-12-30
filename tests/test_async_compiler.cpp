@@ -52,7 +52,12 @@ int main() {
         AsyncCompiler retry(1);
         assert(full.Start(retry, [] { return 7; }));
         full.Wait();
-        assert(full.Poll() == 7);
+        bool pending = true;
+        full.Wait(&pending);
+        assert(!pending && full.Poll() == 7);
+        pending = true;
+        full.Wait(&pending);
+        assert(!pending);
     }
     {
         AsyncCompiler compiler(1, 2);

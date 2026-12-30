@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "video_core/order_oom_fallback.h"
 #include "ps4_copy.h"
 
 #include <atomic>
@@ -88,6 +89,12 @@ public:
     /// Invalidates any buffer in the logical page range.
     void InvalidateMemory(VAddr device_addr, u64 size, bool assume_locks = false);
 
+    /// Guest memory written before this point is now visible to the GPU's commands: a submission
+    /// starts, a wait on memory passed, or a command writes memory itself.
+    void NoteGuestSync() {
+        guest_sync_epoch.fetch_add(1, std::memory_order_release);
+    }
+
     /// a guest write fault at `device_addr` was handled; unprotect its neighbourhood.
     void ExtendWriteFault(VAddr device_addr);
 
@@ -106,6 +113,10 @@ public:
     /// ORDER1886_SUN_SYNC=0 turns it off.
     void KeepPageSynchronized(VAddr device_addr, u64 size, u64 pgm_hash);
     bool SynchronizedPage(VAddr addr, u64 size);
+    /// Copies the registered ranges to host memory, after the last dispatch that writes them. A
+    /// CPU write to their pages gets the newest completed copy instead of waiting for the GPU
+    /// (ORDER1886_SUN_SYNC=wait: waits). From TOport (IgorAugustoHH), GPL-2.0.
+    void RecordSunCopies();
 
     /// ORDER1886_READBACK_LOG=1: which dispatch wrote the small buffers the CPU reads back.
     static bool ReadbackLog();
@@ -165,6 +176,9 @@ private:
 
     void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size);
 
+    /// Uploads the CPU-modified pages of the range; ends the render pass if there are any.
+    void UploadGuestWrites(const Buffer* arena, VAddr device_addr, u32 size, bool is_written);
+
     bool SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size, bool is_written,
                            bool is_texel_buffer);
 
@@ -199,7 +213,25 @@ private:
     RangeSet gpu_modified_ranges;
     std::mutex gpu_ranges_mutex;
     std::mutex synchronized_mutex;
+    /// Read-only bindings uploaded since the GPU command thread last could see new guest data
+    /// (NoteGuestSync), in pages; synced_epoch is the value of guest_sync_epoch it belongs to.
+    RangeSet synced_ranges;
+    u64 synced_epoch = 0;
+    std::mutex synced_mutex;
+    std::atomic<u64> guest_sync_epoch{1};
     RangeSet synchronized_ranges; ///< see KeepPageSynchronized (guarded by synchronized_mutex)
+    bool DeliverSunCopies();
+    struct SunCopy {
+        VAddr addr;
+        u64 size;
+        u64 staging_offset;
+    };
+    struct SunBatch {
+        u64 tick{};
+        Vulkan::StagingBufferRef staging{};
+        std::vector<SunCopy> items;
+    };
+    std::deque<SunBatch> sun_batches; ///< oldest first (guarded by synchronized_mutex)
 
     /// Deferred readbacks (from TOport 32efe96, GPL-2.0). A guest write beside (not on)
     /// GPU-written bytes of a page goes on at once; those bytes are copied to host memory in the
@@ -259,6 +291,10 @@ private:
     IntervalList<Backing> resident_ranges;
 
     u32 arena_memory_type_index{};
+    // Used only when the allocation above fails (order_oom_fallback.h).
+    u32 arena_other_types{};
+    vk::DeviceMemory reserve_memory{};
+    OomFallback::Reserve reserve{};
     u32 block_size{};
     u32 block_shift{};
     u32 blocks_per_arena_page{};

@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Where the HUD drew (vk_order_uisplit.cpp): 1 where the game's picture differs from the copy
+// taken before its interface draws.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D before_ui;
+layout(binding = 1) uniform texture2D with_ui; // the same image, at the flip
+layout(binding = 2, r32f) uniform writeonly image2D mask;
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(mask)))) {
+        return;
+    }
+    const bool drawn = any(notEqual(texelFetch(before_ui, p, 0).rgb, texelFetch(with_ui, p, 0).rgb));
+    imageStore(mask, p, vec4(drawn ? 1.0 : 0.0));
+}

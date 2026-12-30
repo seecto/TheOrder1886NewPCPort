@@ -103,3 +103,21 @@ provider ABI in `shim/order1886_upscale.h`.
 
 Camera planes and field of view are placeholders (near 0.1, infinite far, 0.7 rad) until the
 game's camera constants are located.
+
+## Occlusion and camera (12 December 2026)
+
+Pass `f371a798` (half resolution) holds the occlusion of character capsules and writes a linear-depth and
+normal guide; `c1a458ad` upsamples it into the full-resolution RG8 image the lighting reads. The flattened
+user data of `f371a798` holds this frame's camera:
+
+| Index | Meaning |
+| --- | --- |
+| 52, 57 | Projection diagonal (-0.919, 2.2056 in the plaza) |
+| 60, 65 | Inverse projection x, y |
+| 76-87 | World-to-view rotation, three columns of four |
+| 88, 89 | Near 0.11, far 700 in gameplay |
+| 90, 91 | Depth terms: view z = [91] / (depth - [90]); depth is not inverted |
+| 92, 93 | Render size |
+
+View space has z forward in metres, y up and x to the left: P = z * (-1.088 ndc.x, 0.453 ndc.y, 1).
+The normals bound to `c1a458ad` (A2B10G10R10) are world-space geometric normals.

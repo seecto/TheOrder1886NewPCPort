@@ -4,6 +4,7 @@
 #include "../src/runtime_pad.c"
 
 int ps4gpu_overlay_captures_input(void) { return 0; }
+int ps4gpu_mash_assist(void) { return 1; }
 void ps4gpu_mouse_sample(uint8_t axes[2],uint32_t *buttons) {
     axes[0]=axes[1]=128; *buttons=0;
 }

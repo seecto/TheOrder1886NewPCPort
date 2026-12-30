@@ -3,9 +3,11 @@
 #include "ps4_graphics.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -101,6 +103,40 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.rcas_strength = Ps4Graphics::ParseRcasStrength(value.empty() ? -1 : i);
     } else if (key == "frames_queued") {
         v.frames_queued = Ps4Graphics::ParseFramesQueued(value.empty() ? -1 : i);
+    } else if (key == "reflex") {
+        v.reflex = std::clamp(i, 0, 2);
+    } else if (key == "fg") {
+        v.frame_generation = std::clamp(i, 0, 3);
+    } else if (key == "fg_hudless") {
+        v.fg_hudless = i != 0;
+    } else if (key == "fw") {
+        v.frame_warp = i != 0;
+    } else if (key == "fw_reach") {
+        // Degrees, 0.5 to 15.
+        const double degrees = value.empty() ? 1.9 : std::atof(value.c_str());
+        v.frame_warp_reach = int(std::clamp(degrees, 0.5, 15.0) * 10.0 + 0.5);
+    } else if (key == "sharpener") {
+        v.sharpener = value == "nis" ? 1 : value == "cas" ? 2 : 0;
+    } else if (key == "nr") {
+        v.neural_rendering = i != 0;
+    } else if (key == "nr_strength") {
+        v.neural_strength = value.empty() ? 100 : std::clamp(i, 0, 100);
+    } else if (key == "nr_style") {
+        v.neural_style = value.empty() ? 1 : std::clamp(i, 0, 2);
+    } else if (key == "nr_detail") {
+        v.neural_detail = value.empty() ? 100 : std::clamp(i, 0, 100);
+    } else if (key == "nr_local_tone") {
+        v.neural_local_tone = std::clamp(i, 0, 100);
+    } else if (key == "nr_skin") {
+        v.neural_skin = value.empty() ? -1 : std::clamp(i, -1, 100);
+    } else if (key == "nr_auto_mask") {
+        v.neural_auto_mask = i != 0;
+    } else if (key == "nr_preset") {
+        v.neural_preset = std::clamp(i, 0, 2);
+    } else if (key == "nr_scale") {
+        v.neural_scale = value.empty() || i <= 0 ? 100 : std::clamp(i, 25, 100);
+    } else if (key == "nr_passes") {
+        v.neural_passes = std::clamp(i, 1, 3);
     }   else if (key == "deferred_readback") {
         v.deferred_readback = i != 0;
     } else if (key == "stale_readback") {
@@ -109,6 +145,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.anisotropy = Ps4Graphics::ParseAnisotropy(i);
     } else if (key == "vibration") {
         v.vibration = value.empty() ? 100 : std::clamp(i, 0, 100);
+    } else if (key == "mash_assist") {
+        v.mash_assist = value.empty() ? 1 : std::clamp(i, 1, 5);
+    } else if (key == "bar_fill") {
+        v.bar_fill = std::clamp(i, 0, 2);
     } else if (key == "mouse_look") {
         v.mouse_look = i != 0;
     } else if (key == "mouse_invert_y") {
@@ -165,6 +205,9 @@ void Load() {
             if (std::strcmp(env, UpscalerName(u)) == 0) v.upscaler = u;
         }
     }
+    if (const char* env = std::getenv("ORDER1886_FG_PROVIDER")) {
+        v.fg_provider = std::strcmp(env, "fsr") == 0;
+    }
     const std::pair<const char*, const char*> env_keys[] = {
         {"ORDER1886_FSR_SHARPNESS", "sharpness"},        {"ORDER1886_JITTER", "jitter"},
         {"ORDER1886_REACTIVE", "reactive"},              {"ORDER1886_REACTIVE_SCALE", "reactive_scale"},
@@ -174,6 +217,14 @@ void Load() {
         {"ORDER1886_STALE_READBACK", "stale_readback"},     {"ORDER1886_FSR1", "fsr1"},
         {"ORDER1886_RCAS", "rcas"},                        {"ORDER1886_FRAMES_AHEAD", "frames_queued"},
         {"ORDER1886_ANISOTROPY", "anisotropy"},            {"ORDER1886_VIBRATION", "vibration"},
+        {"ORDER1886_REFLEX", "reflex"},              {"ORDER1886_SHARPENER", "sharpener"},
+        {"ORDER1886_NR", "nr"},                      {"ORDER1886_NR_STRENGTH", "nr_strength"},
+        {"ORDER1886_NR_STYLE", "nr_style"},          {"ORDER1886_NR_DETAIL", "nr_detail"},
+        {"ORDER1886_NR_LOCAL_TONE", "nr_local_tone"}, {"ORDER1886_NR_SKIN", "nr_skin"},
+        {"ORDER1886_NR_AUTO_MASK", "nr_auto_mask"},  {"ORDER1886_NR_PRESET", "nr_preset"},
+        {"ORDER1886_FG", "fg"},                      {"ORDER1886_FG_HUDLESS", "fg_hudless"},
+        {"ORDER1886_FRAME_WARP", "fw"},              {"ORDER1886_FRAME_WARP_REACH", "fw_reach"},
+        {"ORDER1886_NR_SCALE", "nr_scale"},          {"ORDER1886_NR_PASSES", "nr_passes"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env); value && value[0]) {
@@ -281,10 +332,69 @@ void Save() {
         v.overlay_scale.load(), v.overlay_corner.load(), v.overlay_opacity.load(), v.overlay_layout.load());
     std::fprintf(file, "mouse_look=%d\nmouse_sensitivity=%d\nmouse_invert_y=%d\n",
         int(v.mouse_look.load()), v.mouse_sensitivity.load(), int(v.mouse_invert_y.load()));
+    std::fprintf(file, "mash_assist=%d\n", v.mash_assist.load());
+    std::fprintf(file, "bar_fill=%d\n", v.bar_fill.load());
     // The launcher's FSR 3.1 choice arrives as this key; dropping it on an in-game save would
     // switch the player back to the game's own resolve at the next launch.
     if (v.requested_upscaler != UpscalerOff) {
         std::fprintf(file, "upscaler=%s\n", UpscalerName(v.requested_upscaler));
+    }
+    std::fclose(file);
+}
+
+namespace {
+
+const char* LivePath() {
+    static const char* path = [] {
+        const char* env = std::getenv("ORDER1886_LIVE_SETTINGS");
+        return env && env[0] ? env : nullptr;
+    }();
+    return path;
+}
+
+} // namespace
+
+bool LiveEnabled() {
+    return LivePath() != nullptr;
+}
+
+void PollLive() {
+    // Display mode, VSync, sharpening, queued frames, frame cap, overlay and mouse: each is
+    // read again while the game runs. Startup settings (anisotropy, output size) stay out.
+    static constexpr std::string_view live_keys[] = {
+        "display_mode", "vsync",       "fps_limit",         "frames_queued",     "rcas",
+        "rcas_strength", "show_fps",   "overlay_fps",       "overlay_frametime", "overlay_gpu",
+        "overlay_cpu",  "overlay_ram", "overlay_vram",      "mouse_look",        "mouse_sensitivity",
+        "mouse_invert_y", "reflex",            "sharpener",         "nr",
+        "nr_strength",  "nr_style",    "nr_detail",         "nr_local_tone",     "nr_skin",
+        "nr_auto_mask", "nr_preset",           "fg",                "nr_scale",        "nr_passes",
+        "fg_hudless",   "fw",          "fw_reach",     "mash_assist",
+        "bar_fill"};
+    static std::chrono::steady_clock::time_point next{};
+    static std::map<std::string, std::string> applied;
+    const char* path = LivePath();
+    const auto now = std::chrono::steady_clock::now();
+    if (!path || now < next) {
+        return;
+    }
+    next = now + std::chrono::milliseconds(250);
+    FILE* file = std::fopen(path, "r");
+    if (!file) {
+        return;
+    }
+    char name[32]{};
+    char value[32]{};
+    while (std::fscanf(file, "%31s %31s", name, value) == 2) {
+        if (std::find(std::begin(live_keys), std::end(live_keys), std::string_view{name}) ==
+            std::end(live_keys)) {
+            continue;
+        }
+        auto& last = applied[name];
+        if (last != value) {
+            last = value;
+            Set(Get(), name, value);
+            std::printf("Settings: live %s = %s\n", name, value);
+        }
     }
     std::fclose(file);
 }

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The resolve's depth and motion brought down to neural rendering's size (vk_order_neural.cpp).
+// Each output texel takes the nearest surface among those it covers, with that texel's motion in
+// the pixels of the smaller image.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D depth_tex;
+layout(binding = 1) uniform texture2D motion_tex;
+layout(binding = 2, r32f) uniform writeonly image2D out_depth;
+layout(binding = 3, rg16f) uniform writeonly image2D out_motion;
+
+layout(push_constant) uniform Constants {
+    uvec2 source;
+    uvec2 size;
+    uint depth_inverted;
+};
+
+void main() {
+    const uvec2 p = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    const vec2 ratio = vec2(source) / vec2(size);
+    const vec2 lo = vec2(p) * ratio;
+    const vec2 hi = min(lo + ratio, vec2(source));
+    ivec2 nearest = ivec2(lo);
+    float depth = texelFetch(depth_tex, nearest, 0).r;
+    for (int y = int(lo.y); float(y) < hi.y; ++y) {
+        for (int x = int(lo.x); float(x) < hi.x; ++x) {
+            const float value = texelFetch(depth_tex, ivec2(x, y), 0).r;
+            if (depth_inverted != 0u ? value > depth : value < depth) {
+                depth = value;
+                nearest = ivec2(x, y);
+            }
+        }
+    }
+    imageStore(out_depth, ivec2(p), vec4(depth));
+    imageStore(out_motion, ivec2(p),
+               vec4(texelFetch(motion_tex, nearest, 0).rg / ratio, 0.0, 0.0));
+}

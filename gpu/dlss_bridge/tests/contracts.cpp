@@ -1,13 +1,51 @@
 #include "validation.h"
+#include "nr_runtimes.h"
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <set>
+#include <string>
 
 static void Check(bool condition, const char* message) {
     if (!condition) { std::cerr << message << '\n'; std::exit(1); }
 }
 
+// Only signed files are accepted, and each refusal and each unsupported case has its own words.
+static void NeuralRuntimes() {
+    const std::string tested = "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f";
+    const std::string community = "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed";
+    Check(!order_nr::FileProblem(tested), "the tested runtime was refused");
+    const auto* runtime = order_nr::Find(tested);
+    Check(runtime && runtime->min_architecture == 0x1B0 && std::string(runtime->min_driver) == "615.0" &&
+          std::string(runtime->version) == "310.9.16.0", "wrong floors for the tested runtime");
+    Check(!order_nr::Find(community), "a community file is listed as a runtime");
+    std::set<std::string> reasons;
+    for (const std::string& hash : {std::string(), community, std::string(64, '0')}) {
+        const char* problem = order_nr::FileProblem(hash);
+        Check(problem != nullptr, "an unaccepted file was not refused");
+        reasons.insert(problem);
+    }
+    Check(reasons.size() == 3, "refusals share a reason");
+    Check(std::string(order_nr::FileProblem(community)).find("openNR") != std::string::npos &&
+          std::string(order_nr::FileProblem(community)).find("official") == std::string::npos,
+          "the community file is not named for what it is");
+    // The community file is accepted from its own folder only, by its own pin.
+    Check(!order_nr::CommunityFileProblem(community, order_nr::CommunityHash), "the pinned openNR file was refused");
+    for (const std::string& hash : {std::string(), tested, std::string(64, '0')})
+        Check(order_nr::CommunityFileProblem(hash, order_nr::CommunityHash) != nullptr,
+              "a file that is not the pinned openNR file was accepted");
+    const auto gpu = order_nr::Unavailable(true, true, 0, 0);
+    const auto driver = order_nr::Unavailable(false, true, 0, 0);
+    const auto other = order_nr::Unavailable(false, false, 0, -1);
+    Check(gpu.find("GeForce RTX 50") != std::string::npos && gpu.find("driver") == std::string::npos,
+          "unsupported GPU reason");
+    Check(driver.find("615.0") != std::string::npos, "old driver reason");
+    Check(other.find("available=0") != std::string::npos && other != gpu && other != driver,
+          "unexplained refusal reason");
+}
+
 int main() {
+    NeuralRuntimes();
     OrderUpscaleConfig config{1920, 1080, 3840, 2160, ORDER_UPSCALE_HDR};
     OrderUpscaleFrame frame{};
     frame.command_buffer = reinterpret_cast<VkCommandBuffer>(1);

@@ -1,6 +1,8 @@
 """Order-specific safety and lifecycle tests; these do not claim game compatibility."""
 from paths import ROOT
 import json
+import contextlib
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -136,6 +138,196 @@ class OrderBackendTests(unittest.TestCase):
         self.assertEqual(env['ORDER1886_PREP_WORKERS'], '0')
         self.assertEqual(env['PATH'], str(runtime.parent.resolve()) + os.pathsep + 'original-path')
 
+    def test_neural_rendering_reaches_the_runtime_only_when_it_can_run(self):
+        runtime, folder = self.base / 'runtime.exe', {'ORDER1886_NR_DIR': 'C:\\nr'}
+        environment = order1886.neural_environment
+        self.assertNotIn('ORDER1886_NR_DIR', order1886.runtime_environment(runtime, self.user, inherited=folder))
+        self.assertEqual(order1886.runtime_environment(
+            runtime, self.user, {'neural_rendering': 1, 'temporal': 'dlss'}, inherited=folder)['ORDER1886_NR'], '1')
+        for settings in ({}, {'temporal': 'dlss'}, {'live_controls': 1}):
+            self.assertEqual(environment(settings, folder), {})
+        for settings in ({'neural_rendering': 1}, {'neural_rendering': 1, 'temporal': 'fsr3'}):
+            with self.assertRaisesRegex(ValueError, 'requires --temporal dlss'):
+                environment(settings, folder)
+        with self.assertRaisesRegex(ValueError, 'ORDER1886_NR_DIR'):
+            environment({'neural_rendering': 1, 'temporal': 'dlss'}, {})
+        env = environment({'temporal': 'dlss', 'live_controls': 1}, folder)
+        self.assertEqual((env['ORDER1886_NR'], env['ORDER1886_NR_DIR']), ('0', 'C:\\nr'))
+        env = environment({'neural_rendering': 1, 'temporal': 'dlss', 'neural_strength': 60,
+                           'neural_style': 'cinematic', 'neural_skin': '40'}, folder)
+        self.assertEqual([env['ORDER1886_NR' + name] for name in ('', '_STRENGTH', '_STYLE', '_SKIN', '_DETAIL')],
+                         ['1', '60', '2', '40', '100'])
+        self.assertNotIn('ORDER1886_NR_SCALE', env)
+        self.assertNotIn('ORDER1886_NR_PASSES', env)
+        env = environment({'temporal': 'dlss', 'live_controls': 1, 'neural_scale': 50, 'neural_passes': 3}, folder)
+        self.assertEqual((env['ORDER1886_NR_SCALE'], env['ORDER1886_NR_PASSES']), ('50', '3'))
+        for settings in ({'neural_scale': 60}, {'neural_passes': 4}):
+            with self.assertRaisesRegex(ValueError, 'must be one of'):
+                environment({'neural_rendering': 1, 'temporal': 'dlss', **settings}, folder)
+
+    def test_frame_generation_is_off_unless_chosen_with_dlss(self):
+        environment = order1886.frame_generation_environment
+        runtime = self.base / 'runtime.exe'
+        self.assertNotIn('ORDER1886_FG', order1886.runtime_environment(
+            runtime, self.user, inherited={'ORDER1886_FG': '1'}))
+        self.assertEqual(order1886.runtime_environment(
+            runtime, self.user, {'frame_generation': 1, 'temporal': 'dlss'})['ORDER1886_FG'], '1')
+        for settings in ({}, {'temporal': 'dlss'}, {'live_controls': 1}):
+            self.assertEqual(environment(settings), {})
+        self.assertEqual(environment({'temporal': 'dlss', 'live_controls': 1}), {'ORDER1886_FG': '0'})
+        for settings in ({'frame_generation': 1}, {'frame_generation': 1, 'temporal': 'fsr3'}):
+            with self.assertRaisesRegex(ValueError, 'requires --temporal dlss'):
+                environment(settings)
+        for count in (2, 3):
+            self.assertEqual(environment({'frame_generation': count, 'temporal': 'dlss'}),
+                             {'ORDER1886_FG': str(count)})
+        with self.assertRaisesRegex(ValueError, 'must be 0 to 3'):
+            environment({'frame_generation': 4, 'temporal': 'dlss'})
+
+    def test_frame_warp_is_off_unless_chosen_with_dlss_and_its_folder(self):
+        environment = order1886.frame_warp_environment
+        folder = {'ORDER1886_NR_DIR': 'C:\\models'}
+        for settings in ({}, {'temporal': 'dlss'}, {'live_controls': 1}):
+            self.assertEqual(environment(settings, folder), {})
+        self.assertEqual(environment({'temporal': 'dlss', 'live_controls': 1}, {}), {})
+        self.assertEqual(environment({'temporal': 'dlss', 'live_controls': 1}, folder),
+                         {**folder, 'ORDER1886_FRAME_WARP': '0', 'ORDER1886_FRAME_WARP_REACH': '1.9'})
+        self.assertEqual(environment({'temporal': 'dlss', 'frame_warp': 1, 'frame_warp_reach': '3.0'}, folder),
+                         {**folder, 'ORDER1886_FRAME_WARP': '1', 'ORDER1886_FRAME_WARP_REACH': '3.0'})
+        with self.assertRaisesRegex(ValueError, 'requires --temporal dlss'):
+            environment({'frame_warp': 1}, folder)
+        with self.assertRaisesRegex(ValueError, 'requires ORDER1886_NR_DIR'):
+            environment({'frame_warp': 1, 'temporal': 'dlss'}, {})
+        with self.assertRaisesRegex(ValueError, 'must be one of'):
+            environment({'frame_warp_reach': '9'}, folder)
+
+    def test_auto_upscaler_is_dlss_only_where_it_is_installed(self):
+        runtime = self.base / 'order1886-runtime.exe'
+        runtime.write_bytes(b'')
+        self.assertEqual(order1886.resolve_temporal('auto', runtime), 'fsr3')
+        for name in ('order1886_dlss.dll', 'nvngx_dlss.dll'):
+            (self.base / name).write_bytes(b'')
+        self.assertEqual(order1886.resolve_temporal('auto', runtime), 'dlss')
+        self.assertEqual(order1886.resolve_temporal('off', runtime), 'off')
+
+    def test_upscaler_extras_are_off_unless_chosen(self):
+        runtime = self.base / 'runtime.exe'
+        env = order1886.runtime_environment(runtime, self.user, {'temporal': 'dlss'},
+                                            inherited={'ORDER1886_SR_MIP_BIAS': '1'})
+        self.assertNotIn('ORDER1886_SR_MIP_BIAS', env)
+        self.assertEqual(order1886.upscaler_extras_environment({'sr_mip_bias': 1, 'sr_motion_repair': 1}),
+                         {'ORDER1886_SR_MIP_BIAS': '1', 'ORDER1886_SR_MOTION_REPAIR': '1'})
+        with self.assertRaisesRegex(ValueError, 'must be 0 or 1'):
+            order1886.upscaler_extras_environment({'sr_mip_bias': 2})
+
+    def test_occlusion_and_reflections_forward_only_explicit_settings(self):
+        inherited = {'ORDER1886_RT': '1', 'ORDER1886_RT_AO': '0',
+                     'ORDER1886_AO': '1', 'ORDER1886_REFLECTIONS': '1'}
+        cases = (
+            ({}, {}),
+            ({'ambient_occlusion': 1}, {'ORDER1886_AO': '1'}),
+            ({'ambient_occlusion': 1, 'ray_traced_ambient': 0}, {'ORDER1886_AO': '1'}),
+            ({'ambient_occlusion': 1, 'ray_traced_ambient': 1}, {'ORDER1886_AO': '1'}),
+            ({'ambient_occlusion': 1, 'ray_traced_ambient': 1, 'reflections': 1},
+             {'ORDER1886_AO': '1', 'ORDER1886_REFLECTIONS': '1'}),
+        )
+        for settings, expected in cases:
+            with self.subTest(settings=settings):
+                env = order1886.runtime_environment(self.base / 'runtime.exe', self.user,
+                                                   settings, inherited=inherited)
+                for key in ('ORDER1886_AO', 'ORDER1886_REFLECTIONS'):
+                    if key in expected:
+                        self.assertEqual(env[key], expected[key])
+                    else:
+                        self.assertNotIn(key, env)
+        self.assertEqual(inherited['ORDER1886_RT_AO'], '0')
+
+    def test_ray_traced_ambient_and_switch_reach_the_environment(self):
+        keys = ('RT', 'RT_AO', 'RT_SWITCH', 'REBLUR', 'VISUAL_AO_SERIAL')
+        # Inherited development switches, each opposed to some case, decide nothing.
+        inherited = {'ORDER1886_' + key: '1' for key in keys}
+        cases = (  # ambient, switch, then the values of `keys`
+            (0, 0, '00000'),
+            (1, 0, '11000'),
+            (0, 1, '10100'),
+            (1, 1, '11100'),
+        )
+        for ambient, switch, expected in cases:
+            with self.subTest(ambient=ambient, switch=switch):
+                env = order1886.runtime_environment(
+                    self.base / 'runtime.exe', self.user,
+                    {'ambient_occlusion': 1, 'ray_traced_ambient': ambient,
+                     'ray_tracing_switch': switch}, inherited=inherited)
+                self.assertEqual(''.join(env['ORDER1886_' + key] for key in keys), expected)
+                self.assertEqual(env['ORDER1886_AO'], '1')
+
+    def test_ray_traced_ambient_requires_ambient_occlusion(self):
+        for occlusion in (None, 0, False, '0'):
+            with self.subTest(occlusion=occlusion), self.assertRaisesRegex(
+                    ValueError, 'requires --ambient-occlusion 1'):
+                order1886.runtime_environment(self.base / 'runtime.exe', self.user,
+                    {'ray_traced_ambient': 1, 'ambient_occlusion': occlusion})
+        for invalid in (None, -1, 2, '0', '1', 1.0):
+            with self.subTest(value=invalid), self.assertRaisesRegex(ValueError, 'must be 0 or 1'):
+                order1886.validate_ray_traced_ambient(
+                    {'ray_traced_ambient': invalid, 'ambient_occlusion': 1})
+
+    def test_ray_tracing_cli_rejects_before_preparation(self):
+        cases = [(['--ray-traced-occlusion', '1'], 'unrecognized arguments'),
+                 (['--ray-traced-ambient', '1'], 'requires --ambient-occlusion 1'),
+                 (['--ray-traced-ambient', '2'], 'invalid choice')]
+        for flags, message in cases:
+            errors = io.StringIO()
+            with self.subTest(flags=flags), contextlib.redirect_stderr(errors), \
+                    patch.object(order1886, 'prepare_game') as prepare, \
+                    patch.object(order1886, 'run_process') as run:
+                with self.assertRaises(SystemExit) as stopped:
+                    order1886.main(flags)
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn(message, errors.getvalue())
+                prepare.assert_not_called()
+                run.assert_not_called()
+
+    def test_ray_tracing_cli_reaches_environment_and_report(self):
+        runtime = self.base / 'runtime.exe'
+        runtime.write_bytes(b'identified fixture')
+        ao = ['--ambient-occlusion', '1']
+        for flags, occlusion, ambient, switch in (([], 0, 0, 0),
+                (ao, 1, 1, 1),                                        # both on by default
+                (ao + ['--ray-traced-ambient', '0'], 1, 0, 1),       # can start off
+                (ao + ['--ray-tracing-switch', '0'], 1, 1, 0),
+                (ao + ['--ray-traced-ambient', '0', '--ray-tracing-switch', '0'], 1, 0, 0)):
+            traced = str(int(ambient or switch))
+
+            def finish(command, env, log, *args):
+                Path(log).write_text('CPU-only fixture\n')
+                self.assertEqual(env.get('ORDER1886_AO'), '1' if occlusion else None)
+                self.assertEqual(env.get('ORDER1886_RT'), traced)
+                self.assertEqual(env.get('ORDER1886_RT_AO'), str(ambient))
+                self.assertEqual(env.get('ORDER1886_RT_SWITCH'), str(switch))
+                for key in ('ORDER1886_RT_SUN', 'ORDER1886_SIGMA', 'ORDER1886_RT_SUN_RADIUS'):
+                    self.assertNotIn(key, env)
+                return {'exit_code': 0, 'runtime_exit_code': 0, 'timed_out': False,
+                        'stop_requested': False, 'forced_stop': False, 'elapsed_seconds': 0}
+            with self.subTest(flags=flags), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(order1886, 'find_runtime', return_value=runtime), \
+                    patch.object(order1886, 'prepare_game', return_value={'image_sha256': 'fixture'}), \
+                    patch.object(order1886.save_backup, 'backup'), \
+                    patch.object(order1886, 'run_process', side_effect=finish):
+                self.assertEqual(order1886.main(
+                    ['--game-dir', str(self.game), '--state-dir', str(self.user)] + flags), 0)
+                report = json.loads((self.user / 'logs/last-run.json').read_text())
+                self.assertEqual(report['settings']['ambient_occlusion'], occlusion)
+                self.assertNotIn('ray_traced_occlusion', report['settings'])
+                self.assertEqual(report['settings']['ray_traced_ambient'], ambient)
+                self.assertEqual(report['settings']['ray_tracing_switch'], switch)
+                self.assertEqual(report['runtime_environment'].get('ORDER1886_RT'), traced)
+
+    def test_ray_tracing_switch_needs_ambient_occlusion(self):
+        with self.assertRaisesRegex(ValueError, 'requires --ambient-occlusion 1'):
+            order1886.runtime_environment(self.base / 'runtime.exe', self.user,
+                                          {'ray_tracing_switch': 1}, inherited={})
+
     def test_frame_rate_host_cap_and_config_match_without_changing_vblank(self):
         for rate in (30, 60):
             with self.subTest(rate=rate):
@@ -213,7 +405,8 @@ class OrderBackendTests(unittest.TestCase):
                                                  '--prepare-only', '--frame-rate', '60']), expected)
                 prepare.assert_called_once_with(self.game.resolve(), self.user.resolve() / 'prepared',
                                                 frame_rate=60, aspect_ratio='original', patches=[], disabled_effects=[],
-                                                render_width=1920)
+                                                render_width=1920, scene_access=False, shadow_quality='original',
+                                                msaa=2)
 
     def test_frame_rate_60_unknown_hash_does_not_change_existing_cache(self):
         out = self.user / 'prepared'
@@ -235,7 +428,8 @@ class OrderBackendTests(unittest.TestCase):
                                                  '--prepare-only', '--aspect-ratio', '16:9']), expected)
                 prepare.assert_called_once_with(self.game.resolve(), self.user.resolve() / 'prepared',
                                                 frame_rate=30, aspect_ratio='16:9', patches=[], disabled_effects=[],
-                                                render_width=1920)
+                                                render_width=1920, scene_access=False, shadow_quality='original',
+                                                msaa=2)
 
     def test_frame_rate_cache_30_60_30_rebuilds_and_preserves_source(self):
         import shutil
@@ -520,6 +714,77 @@ class OrderBackendTests(unittest.TestCase):
                                    '--state-dir', str(self.user)])
         self.assertEqual(code, 2)
         self.assertIn('Missing or empty game file:', (self.user / 'logs/backend.log').read_text())
+
+    def test_shader_pack_fills_only_what_a_state_lacks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pack, user = Path(directory) / 'pack', Path(directory) / 'user'
+            (pack / 'set').mkdir(parents=True)
+            (pack / 'set' / 'new.recipe').write_bytes(b'new')
+            (pack / 'set' / 'own.recipe').write_bytes(b'pack')
+            (user / 'level-recipes' / 'set').mkdir(parents=True)
+            (user / 'level-recipes' / 'set' / 'own.recipe').write_bytes(b'own')
+            order1886.seed_shader_pack(user, pack)
+            self.assertEqual((user / 'level-recipes/set/new.recipe').read_bytes(), b'new')
+            self.assertEqual((user / 'level-recipes/set/own.recipe').read_bytes(), b'own')
+            (user / 'level-recipes/set/new.recipe').unlink()
+            (user / 'shaders-wiped').write_bytes(b'')
+            order1886.seed_shader_pack(user, pack)
+            self.assertFalse((user / 'level-recipes/set/new.recipe').exists())
+            order1886.seed_shader_pack(user, pack, ask=True)
+            self.assertTrue((user / 'level-recipes/set/new.recipe').exists())
+
+
+    def test_preparation_runs_once_and_blocks_the_game_until_finished(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log, marker = Path(directory) / 'log', Path(directory) / 'marker'
+            runs = []
+
+            def runtime(text):
+                def run(command, env, path, *rest):
+                    runs.append(env['ORDER1886_PREPARE_SHADERS'])
+                    Path(path).write_text(text, encoding='utf-8')
+                    return {'exit_code': 0}
+                return run
+
+            def prepare(text, mode='auto'):
+                with patch.object(order1886, 'run_process', runtime(text)), \
+                        patch.object(order1886, 'display_driver', lambda: '1'), \
+                        patch.object(order1886, 'display_gpu', lambda env=None: 'card'):
+                    return order1886.prepare_shaders(mode, [], {}, log, marker, 'build')
+
+            self.assertEqual(prepare('closed early'), 1)
+            self.assertFalse(marker.exists())
+            self.assertIsNone(prepare('Shader preparation: finished, 83 levels'))
+            self.assertIsNone(prepare('', 'auto'))
+            self.assertIsNone(prepare('', '0'))
+            self.assertEqual(len(runs), 2)
+
+    def test_finished_shader_build_is_not_repeated(self):
+        import order1886_build_shaders as builder
+        with tempfile.TemporaryDirectory() as directory:
+            work, store = Path(directory) / 'rebuild', Path(directory) / 'store'
+            identity = {'table': 't', 'runtime': 'r', 'variant': ['1', '1']}
+            work.mkdir()
+            (store / 'blobs').mkdir(parents=True)
+            self.assertFalse(builder.built(work, identity))
+            (work / 'done.json').write_text(json.dumps({**identity, 'store': str(store)}), encoding='utf-8')
+            self.assertFalse(builder.built(work, identity))  # no level list
+            (store / 'level.recipe').write_bytes(b'x')
+            self.assertTrue(builder.built(work, identity))
+            self.assertFalse(builder.built(work, {**identity, 'runtime': 'newer'}))
+
+    def test_closing_the_build_window_stops_the_build(self):
+        import order1886_build_shaders as builder
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with self.assertRaises(RuntimeError):
+                builder.run_renderer(lambda extra, budget: 0, work, 1, None, time.monotonic() + 600)
+
+            def finish(extra, budget):
+                (work / 'state.txt').write_text('E done\n', encoding='utf-8')
+                return 0
+
+            self.assertTrue(builder.run_renderer(finish, work, 1, None, time.monotonic() + 600))
 
 
 if __name__ == '__main__':

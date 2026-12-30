@@ -131,6 +131,7 @@ static void mutexes(void) {
     assert((uint32_t)type(&attr,99)==0x80020016);
     assert(type(&attr,2)==0 && init(&mutex,&attr,"recursive-test")==0);
     assert(attr_destroy(&attr)==0 && attr==NULL);
+    memset(mutex,0xff,0x60); /* libc.prx writes a flag at +0x20 of its mutexes: guest space, not ours */
     assert(lock(&mutex)==0 && trylock(&mutex)==0);
     assert((uint32_t)destroy(&mutex)==0x80020010);
     assert(unlock(&mutex)==0 && unlock(&mutex)==0 && destroy(&mutex)==0);

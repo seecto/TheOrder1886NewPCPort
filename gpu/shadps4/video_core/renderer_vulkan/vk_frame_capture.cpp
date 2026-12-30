@@ -102,24 +102,20 @@ std::filesystem::path CaptureDir() {
     return std::filesystem::path(user && user[0] ? user : "user") / "captures";
 }
 
-void Write(VAddr presented) {
-    const auto dir = CaptureDir();
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const std::time_t now = std::time(nullptr);
-    char stamp[32];
-    std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&now));
-    static u32 sequence = 0;
-    const std::string path = (dir / std::format("frame_{}_{}.txt", stamp, ++sequence)).string();
-    FILE* f = std::fopen(path.c_str(), "w");
-    if (!f) {
-        std::printf("Frame capture: cannot write %s\n", path.c_str());
-        SetResult("Capture failed: cannot write " + path);
-        return;
-    }
-    std::fprintf(f, "presented buffer %#llx\n", static_cast<unsigned long long>(presented));
+std::mutex audit_mutex;
+std::vector<std::pair<size_t, std::string>> audit_notes; ///< (passes before it, text)
+u64 audit_number = 0;                                    ///< GPU thread
+
+void WriteEntries(FILE* f, const std::vector<std::pair<size_t, std::string>>& notes) {
+    size_t note = 0;
+    const auto notes_before = [&](size_t pass) {
+        for (; note < notes.size() && notes[note].first <= pass; ++note) {
+            std::fprintf(f, "\n! %s\n", notes[note].second.c_str());
+        }
+    };
     u32 index = 0;
     for (const auto& e : entries) {
+        notes_before(index);
         if (e.compute) {
             std::fprintf(f, "\n#%u COMPUTE dispatches %u, cs", index++, e.draws);
         } else {
@@ -149,12 +145,77 @@ void Write(VAddr presented) {
             std::fprintf(f, "%s\n", b.c_str());
         }
     }
+    notes_before(~size_t{});
+}
+
+void Write(VAddr presented) {
+    const auto dir = CaptureDir();
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::time_t now = std::time(nullptr);
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&now));
+    static u32 sequence = 0;
+    const std::string path = (dir / std::format("frame_{}_{}.txt", stamp, ++sequence)).string();
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) {
+        std::printf("Frame capture: cannot write %s\n", path.c_str());
+        SetResult("Capture failed: cannot write " + path);
+        return;
+    }
+    std::fprintf(f, "presented buffer %#llx\n", static_cast<unsigned long long>(presented));
+    WriteEntries(f, {});
     std::fclose(f);
     std::printf("Frame capture: %zu passes written to %s\n", entries.size(), path.c_str());
     SetResult(std::format("Frame captured ({} passes): {}", entries.size(), path));
 }
 
 } // namespace
+
+
+const char* FrameCapture::AuditDir() {
+    static const char* dir = [] {
+        const char* env = std::getenv("ORDER1886_FRAME_AUDIT");
+        return env && env[0] ? env : nullptr;
+    }();
+    return dir;
+}
+
+void FrameCapture::AuditNote(std::string text) {
+    if (!Audit()) {
+        return;
+    }
+    std::scoped_lock lock{audit_mutex};
+    audit_notes.emplace_back(entries.size(), std::move(text));
+}
+
+u64 FrameCapture::AuditNumber() {
+    return audit_number;
+}
+
+void FrameCapture::AuditFrame() {
+    if (!Audit()) {
+        return;
+    }
+    static FILE* census =
+        std::fopen((std::filesystem::path(AuditDir()) / "census.txt").string().c_str(), "w");
+    std::vector<std::pair<size_t, std::string>> notes;
+    {
+        std::scoped_lock lock{audit_mutex};
+        notes.swap(audit_notes);
+    }
+    if (census && state.load(std::memory_order_relaxed) == Recording) {
+        std::fprintf(census, "\n=== frame %llu\n", static_cast<unsigned long long>(audit_number));
+        WriteEntries(census, notes);
+        std::fflush(census);
+    }
+    entries.clear();
+    pending_sampled.clear();
+    pending_buffers.clear();
+    pass_open = false;
+    ++audit_number;
+    state.store(Recording, std::memory_order_release);
+}
 
 void FrameCapture::OnFlip(VAddr presented_address) {
     last_presented.store(presented_address, std::memory_order_relaxed);
@@ -186,6 +247,9 @@ std::string FrameCapture::LastResult() {
 }
 
 void FrameCapture::Poll() {
+    if (Audit()) {
+        return; // the audit ends frames at AuditFrame, in the GPU thread's order
+    }
     // GPU-side observation of actual VideoOut flips; no render-pass signature is assumed.
     static u64 observed_flip = 0;
     const u64 current = flips.load(std::memory_order_acquire);
@@ -256,6 +320,11 @@ void FrameCapture::BeginPass(const VideoCore::ImageInfo* const* colors, u32 num_
 }
 
 void FrameCapture::Draw(u64 vs_hash, u64 ps_hash, u32 num_indices, u32 num_instances) {
+    if (Audit() && state.load(std::memory_order_relaxed) == Recording &&
+        (entries.empty() || entries.back().compute)) {
+        // The render state memo skips BeginPass: same targets as the graphics pass before.
+        entries.push_back({.note = "targets of the previous graphics pass"});
+    }
     if (state.load(std::memory_order_relaxed) != Recording || entries.empty() ||
         entries.back().compute) {
         return;
@@ -289,7 +358,7 @@ void FrameCapture::Dispatch(u64 cs_hash, u32 x, u32 y, u32 z) {
 }
 
 void FrameCapture::Buffer(u64 stage_hash, u32 slot, VAddr address, const void* data, u64 size) {
-    if (!data) {
+    if (!data || Audit()) {
         return;
     }
     const u64 bytes = std::min<u64>(size, 1024) & ~u64(3);

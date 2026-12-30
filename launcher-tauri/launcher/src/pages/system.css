@@ -1,0 +1,55 @@
+
+.system-hardware {
+  display: grid;
+  grid-template-columns: 1.7fr repeat(3, minmax(0, 1fr)) 1.2fr;
+  padding: 16px 18px;
+  gap: 14px;
+  border-radius: var(--radius-md);
+  background: var(--raise);
+  overflow-wrap: anywhere;
+}
+.system-hardware dt {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.system-hardware dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  user-select: text;
+}
+.system-page .card-head {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.system-page .card-head .btn { margin-inline-start: auto; }
+.system-page .card-head + .runtime-row { border-top: none; }
+.system-page .runtime-row {
+  padding-block: 13px;
+  overflow-wrap: anywhere;
+}
+.system-page .component-status {
+  font-size: 13px;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+.system-page .component-status[data-status="Verified"] { color: var(--ok); }
+.system-page .component-status[data-status="Installed"] { color: var(--warn); }
+.system-page .runtimes-dir { flex-wrap: wrap; }
+/* The Order's rows show full download addresses. */
+.system-page [data-order] .runtime-detail { overflow-wrap: anywhere; }
+.system-page [data-order] .runtime-row[data-unsupported] .runtime-info { opacity: .5; }
+@media (max-width: 900px) {
+  .system-hardware { grid-template-columns: repeat(3, 1fr); }
+}
+@keyframes setup-review-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.runtime-batch { display: grid; gap: 8px; margin: 4px 0 12px; }
+.runtime-batch .runtime-detail { margin: 0; }
+.system-page .runtime-detail.runtime-alarm { color: var(--warn); }
+/* The Order's one block about this PC, at the top of Parameters. */
+#canvas .system-hardware[data-order-hardware-block] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}

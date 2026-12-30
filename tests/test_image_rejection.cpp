@@ -6,6 +6,7 @@
 // the title must classify as a format-limit rejection, not as an accepted request and
 // not as something the callers have to discover by crashing.
 #undef NDEBUG
+#include "../gpu/shadps4/video_core/texture_cache/hdr_tiling.h"
 #include "../gpu/shadps4/video_core/texture_cache/image_rejection.h"
 
 #include <cassert>
@@ -40,7 +41,41 @@ ImageRequestLimits Accepted() {
 
 } // namespace
 
+// Replay of air_110 tick 2183, UID 22 -> tiled buffer -> UID 713.
+// Both sides describe one 49,152,000-byte surface. Exercise the offset and
+// device limits separately, since they can change with each allocation.
+static void CheckHdrTileRange() {
+    constexpr std::uint64_t bytes = 49152000;
+    constexpr VideoCore::HdrTileRange range{
+        3840, 1600, 3840, 1600, bytes, bytes, 1, 1, 1, 1, 1, 256, bytes + 256, 256, bytes};
+    static_assert(range.Complete());
+    for (auto field : {&VideoCore::HdrTileRange::width, &VideoCore::HdrTileRange::height,
+                       &VideoCore::HdrTileRange::pitch, &VideoCore::HdrTileRange::mip_height,
+                       &VideoCore::HdrTileRange::mip_bytes, &VideoCore::HdrTileRange::bytes,
+                       &VideoCore::HdrTileRange::levels, &VideoCore::HdrTileRange::layers,
+                       &VideoCore::HdrTileRange::samples, &VideoCore::HdrTileRange::guest_samples,
+                       &VideoCore::HdrTileRange::backing_samples}) {
+        auto changed = range;
+        ++(changed.*field);
+        assert(!changed.Complete());
+    }
+    for (auto field : {&VideoCore::HdrTileRange::offset, &VideoCore::HdrTileRange::capacity,
+                       &VideoCore::HdrTileRange::max_range}) {
+        auto changed = range;
+        --(changed.*field);
+        assert(!changed.Complete());
+    }
+    auto overflow = range;
+    overflow.offset = UINT64_MAX - 255;
+    overflow.capacity = UINT64_MAX;
+    assert(!overflow.Complete());
+    auto zero = range;
+    zero.alignment = 0;
+    assert(!zero.Complete());
+}
+
 int main() {
+    CheckHdrTileRange();
     assert(ClassifyImageRequest(Accepted()) == ImageRejection::None);
 
     // The reported crash: an array image whose decoded depth produced 8029 layers.

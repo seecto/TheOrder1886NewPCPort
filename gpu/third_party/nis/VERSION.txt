@@ -1,0 +1,4 @@
+NVIDIA Image Scaling SDK v1.0.3 (MIT, see licence.txt; Copyright (c) 2022 NVIDIA CORPORATION & AFFILIATES)
+https://github.com/NVIDIAGameWorks/NVIDIAImageScaling
+tag v1.0.3, commit 35e13ba316c98eeecf16f37eae70ce88019911f6
+NIS_Scaler.h and NIS_Config.h are unmodified copies; only NVSharpen is used.

@@ -13,11 +13,15 @@ typedef struct {
     uint32_t sdk_version;       /* from the eboot's procparam */
     uint32_t psf_attributes;    /* param.sfo ATTRIBUTE */
     int32_t width, height;      /* initial window size */
+    void (*pad_pump)(void);    /* optional SDL window-thread sample */
+    float *auto_blur_scale;    /* optional aligned loader-owned scalar, valid until process exit */
 } Ps4GpuConfig;
 /* Registers kernel event queues (needed with or without graphics). */
 void ps4gpu_register_kernel(void);
 /* Creates window, Vulkan device, presenter and GPU command processor. */
 int ps4gpu_init(const Ps4GpuConfig *config);
+/* Read-only, byte-validated title-level identity, configured before GPU threads start. */
+void ps4gpu_configure_recipe_image(const void *image, uint64_t size);
 /* Function for an imported NID ("NID#lib#mod"), or 0 when the GPU library does not provide it. */
 uintptr_t ps4gpu_resolve(const char *scoped_nid);
 /* Called first by the loader's SIGSEGV handler: 1 when a GPU page-tracking fault was handled. */
@@ -36,6 +40,7 @@ int ps4gpu_choice_poll(void);
 /* 1 while the in-game settings menu is open: the game's pad input is held neutral. */
 int ps4gpu_overlay_captures_input(void);
 /* Snapshot of window-thread mouse-to-stick input; no SDL calls on the guest thread. */
+int ps4gpu_mash_assist(void);
 void ps4gpu_mouse_sample(uint8_t axes[2], uint32_t *buttons);
 /* Controller vibration strength set in the menu, 0 (off) to 100 (the game's own). */
 int ps4gpu_vibration_percent(void);

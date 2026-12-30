@@ -26,6 +26,7 @@ class TileManager {
         u32 num_bits;
         u32 num_samples;
         bool is_tiler;
+        bool direct;
 
         bool operator==(const TilingKey&) const = default;
 
@@ -36,6 +37,7 @@ class TileManager {
                 boost::hash_combine(hash, key.num_bits);
                 boost::hash_combine(hash, key.num_samples);
                 boost::hash_combine(hash, key.is_tiler);
+                boost::hash_combine(hash, key.direct);
                 return hash;
             }
         };
@@ -49,6 +51,9 @@ public:
     void TileImage(Image& in_image, std::span<vk::BufferImageCopy> buffer_copies,
                    const VideoCore::Buffer* out_buffer, u64 out_offset);
 
+    bool TryDirectHdr(Image& image, std::span<const vk::BufferImageCopy> copies,
+                      const Buffer* buffer, u64 offset, bool to_tiled);
+
     std::pair<const Buffer*, u64> DetileImage(const VideoCore::Buffer* in_buffer, u64 in_offset,
                                               const ImageInfo& info);
 
@@ -57,7 +62,8 @@ private:
                               const vk::DescriptorBufferInfo& linear,
                               const vk::DescriptorBufferInfo& params, u32 dim_x);
 
-    vk::Pipeline GetTilingPipeline(const ImageInfo& info, bool is_tiler);
+    vk::Pipeline GetTilingPipeline(const ImageInfo& info, bool is_tiler, bool direct = false);
+    void CreateLayouts(bool direct);
 
 private:
     const Vulkan::Instance& instance;
@@ -66,6 +72,8 @@ private:
     StreamBuffer& stream_buffer;
     vk::UniqueDescriptorSetLayout desc_layout;
     vk::UniquePipelineLayout pl_layout;
+    vk::UniqueDescriptorSetLayout hdr_desc_layout;
+    vk::UniquePipelineLayout hdr_pl_layout;
     std::unordered_map<TilingKey, vk::UniquePipeline, TilingKey::Hash> tiling_pipelines;
 };
 

@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 import time
@@ -22,11 +23,30 @@ import order1886
 from launcher import order1886_common as legacy
 from launcher.order1886_lang import LANGUAGES, table
 from launcher.order1886_options import FIELDS, PAGES
+from scripts import order1886_builds as builds
+from scripts import order1886_live as live
+
+# The tested 4K profile (engineering/runs/preview-837f238/Play-Preview.cmd): what the launcher
+# starts from in an engineering workspace until the player chooses otherwise.
+DEVELOPMENT_DEFAULTS = {"render_width": 3840, "output_resolution": "3840x2160",
+                        "presentation_filter": "linear", "display_mode": "borderless", "frame_rate": 60,
+                        "vsync": True, "show_fps": False, "anisotropy": 16, "async_shaders": False,
+                        "shadow_quality": "high", "ambient_occlusion": True, "reflections": True,
+                        "temporal": "dlss", "ray_traced_ambient": True, "player_paths": True,
+                        "automatic_updates": False}
+# Read by the launcher itself; changing one never needs the game restarted.
+LAUNCHER_ONLY = frozenset(("build", "release_script", "ui_language", "automatic_updates",
+                           "update_channel", "trophy_key"))
+# What the Defaults and My settings profiles cover: the picture and its speed, never paths,
+# the build choice or the player's bindings.
+PROFILE_PAGES = frozenset(("graphics", "performance"))
+PROFILE_KINDS = frozenset(("boolean", "select", "range", "number"))
+MY_SETTINGS_FILE = "my-settings.json"
 
 MAX_REQUEST = 64 * 1024
-METHODS = frozenset(("state.get", "settings.set", "settings.reset", "session.start", "session.stop",
+METHODS = frozenset(("state.get", "settings.set", "settings.reset", "settings.profile", "session.start", "session.stop",
                      "saves.list", "saves.backup", "saves.restore", "saves.import", "cache.clear", "mods.list",
-                     "steam.add", "shortcut.create", "updates.preflight", "performance.report",
+                     "steam.add", "shortcut.create", "updates.preflight", "performance.report", "performance.live",
                      "patches.list", "patches.apply"))
 FIELD_BY_KEY = {item["key"]: item for item in FIELDS}
 
@@ -45,6 +65,12 @@ def validate_patch(values):
             choice = next((c for c in item["choices"] if type(c["value"]) is type(value) and c["value"] == value), None)
             if choice is None or not choice["available"]:
                 raise ValueError(item["label"] + ": " + (choice["reason"] if choice else "unsupported value"))
+        elif kind == "dynamic":
+            if not isinstance(value, str) or len(value) > 128:
+                raise ValueError(item["label"] + " must be a name from the list.")
+        elif kind == "range":
+            if type(value) not in (int, float) or not item["minimum"] <= value <= item["maximum"]:
+                raise ValueError(item["label"] + " is outside the supported range.")
         elif kind == "boolean" and type(value) is not bool:
             raise ValueError(item["label"] + " must be a boolean.")
         elif kind == "number":
@@ -86,6 +112,11 @@ class Worker:
         self.log_tail = []
         self._runtime_support = None
         self._state_locked = False
+        # What the running session was started with: build, settings and whether it re-reads files.
+        self.running = None
+        self.process_id = None
+        self.started_at = 0.0
+        self.workspace = builds.find_workspace(self.installation)
         # Legacy helper defaults remain unchanged; explicit installation/state paths
         # support both source runs and a worker under the portable bin directory.
         legacy.ROOT = self.installation
@@ -99,7 +130,8 @@ class Worker:
         also excludes a direct-play game or another launcher. Reentrancy keeps a caller already
         inside the lock from deadlocking on a second handle.
         """
-        if self._state_locked:
+        # During our own session the backend holds the OS lock; settings are still saved.
+        if self._state_locked or self.busy:
             yield
             return
         self.state.mkdir(parents=True, exist_ok=True)
@@ -111,8 +143,14 @@ class Worker:
                 self._state_locked = False
 
     def settings(self):
-        defaults = legacy.load_launch_settings(self.state, {})
-        values = {**defaults, **legacy.read_settings(self.state / "settings.json")}
+        saved = legacy.read_settings(self.state / "settings.json")
+        profile = DEVELOPMENT_DEFAULTS if self.workspace is not None else {}
+        values = legacy.load_launch_settings(self.state, {**profile, **saved})
+        # A game folder that is gone (a moved drive) falls back to one that is there.
+        if values["game_dir"] and not (self.installation / values["game_dir"]).is_dir():
+            found = order1886.default_game_dir()
+            if found.is_dir():
+                values["game_dir"] = str(found)
         # A change made in the in-game menu lives in runtime.ini; adopt it once so both
         # surfaces agree instead of the next Play silently discarding it.
         imported = order1886.menu_settings_import(self.state, values)
@@ -121,6 +159,43 @@ class Worker:
             with self.state_lock():
                 legacy.save_settings(self.state / "settings.json", values)
         return values
+
+    def default_settings(self):
+        """The tested profile's value of every setting the two profiles cover."""
+        defaults = legacy.load_launch_settings(
+            self.state, dict(DEVELOPMENT_DEFAULTS) if self.workspace is not None else {})
+        return {f["key"]: defaults.get(f["key"], f["default"]) for f in FIELDS
+                if f["page"] in PROFILE_PAGES and f["kind"] in PROFILE_KINDS and f["available"]
+                and f["key"] not in LAUNCHER_ONLY}
+
+    def my_settings(self, defaults):
+        """The saved profile, without anything this version no longer accepts."""
+        saved = {}
+        for key, value in legacy.read_settings(self.state / MY_SETTINGS_FILE).items():
+            if key in defaults:
+                try:
+                    validate_patch({key: value})
+                except ValueError:
+                    continue
+                saved[key] = value
+        return saved
+
+    def profile_patch(self, name):
+        defaults = self.default_settings()
+        values = self.settings()
+        current = {key: values.get(key, value) for key, value in defaults.items()}
+        if name == "mine":
+            saved = self.my_settings(defaults)
+            if not saved:
+                raise ValueError("Nothing is saved as My settings yet.")
+            return saved
+        if name not in ("default", "save"):
+            raise ValueError("Unknown settings profile.")
+        # Leaving your own values for the defaults keeps them as My settings.
+        if name == "save" or current != defaults:
+            with self.state_lock():
+                legacy.save_settings(self.state / MY_SETTINGS_FILE, current)
+        return current if name == "save" else defaults
 
     def readback_policy_reason(self, values, policy):
         return self.native_option_reason(values, policy)
@@ -162,6 +237,116 @@ class Worker:
             return reasons[option]
         except (OSError, ValueError) as exc:
             return "This runtime option is unavailable: " + str(exc)
+
+    def build_list(self):
+        return builds.builds(self.installation, self.workspace)
+
+    def selected_build(self, values, available=None):
+        """The chosen build, or the first one that can be started. None outside a workspace."""
+        available = self.build_list() if available is None else available
+        chosen = next((b for b in available if b["id"] == values.get("build")), None)
+        return chosen or next((b for b in available if not b["reason"]), None)
+
+    def live_support(self, values, build):
+        """Whether a session of this build would re-read the launcher's files."""
+        if build is not None and build["id"] != builds.DEVELOPMENT:
+            return build["live"]
+        try:
+            runtime = order1886.find_runtime(values.get("runtime") or None)
+            return runtime is not None and (order1886.runtime_identity(runtime)["build"] or {}).get(
+                "live_controls") is True
+        except (OSError, ValueError):
+            return False
+
+    def live_keys(self, values, build):
+        """The settings a change to which shows in the running (or next) session at once."""
+        session = self.running if self.busy else None
+        if session is not None:
+            supported, build, values = session["live"], session["build"], session["values"]
+        else:
+            supported = self.live_support(values, build)
+        if not supported:
+            return frozenset()
+        occlusion = values.get("ambient_occlusion", False)
+        keys = set(live.LIVE_KEYS)
+        # Mailbox presentation replaces the VSync choice in the runtime.
+        if values.get("player_paths", False):
+            keys.discard("vsync")
+        release = build is not None and build["id"] != builds.DEVELOPMENT
+        # A live release's script starts with occlusion on, whatever the launcher's own box says.
+        if not release and not occlusion:
+            keys = {key for key in keys if key != "ray_traced_ambient" and not key.startswith("ao_")}
+        if build is not None and not build.get("live_reflections"):
+            keys.discard("reflection_strength")
+        return frozenset(keys)
+
+    def annotate(self, fields, values, available):
+        """Mark every field for the selected build and say what a running game still waits for."""
+        build = self.selected_build(values, available)
+        keys = self.live_keys(values, build)
+        release = build is not None and build["id"] != builds.DEVELOPMENT
+        shown = []
+        for item in fields:
+            key = item["key"]
+            if item["kind"] == "dynamic":
+                if not available or (key == "release_script" and not (release and build["scripts"])):
+                    continue
+                item["kind"] = "select"
+                item["choices"] = ([{"value": b["id"], "label": b["label"] + (" — not launchable" if b["reason"] else ""),
+                                     "available": not b["reason"], "reason": b["reason"]} for b in available]
+                                   if key == "build" else
+                                   [{"value": name, "label": name, "available": True, "reason": ""}
+                                    for name in build["scripts"]])
+                if key == "build" and build is not None:
+                    values["build"] = build["id"]
+                if key == "release_script" and values.get(key) not in build["scripts"]:
+                    values[key] = self.default_script(build)
+            item["applies"] = "launcher" if key in LAUNCHER_ONLY else "now" if key in keys else "restart"
+            if release and key not in LAUNCHER_ONLY and key not in keys and item["page"] in (
+                    "graphics", "performance", "controls"):
+                item["locked"] = build["label"] + (": change the settings marked Applies now; its script fixes the greyed ones."
+                                                   if keys else " starts with the settings fixed in its own script.")
+            if key == "vsync" and values.get("player_paths", False):
+                item["note"] = "No effect while Player performance paths is on: the runtime presents with Mailbox."
+            if key == "async_shaders":
+                item["note"] = "No effect with this runtime: it prepares shaders first and compiles in place."
+            shown.append(item)
+        waiting = []
+        if self.busy and self.running is not None and not release:
+            started = self.running["values"]
+            waiting = [item["label"] for item in shown
+                       if item["key"] not in LAUNCHER_ONLY and item["key"] not in keys
+                       and values.get(item["key"]) != started.get(item["key"])]
+        return shown, waiting, build
+
+    @staticmethod
+    def default_script(build):
+        plain = "Play-" + build["id"] + ".cmd"
+        return plain if plain in build["scripts"] else (build["scripts"] or [""])[0]
+
+    def apply_live(self, values):
+        """Rewrite the files of the running session, if it reads them."""
+        session = self.running
+        if not self.busy or session is None or not session["live"]:
+            return
+        if session["build"] is not None and session["build"]["id"] != builds.DEVELOPMENT:
+            # A release keeps its script's occlusion state until the player changes the switch.
+            if values.get("ray_traced_ambient") != session["values"].get("ray_traced_ambient"):
+                session["switched"] = True
+            live.write_files(session["state"], values, session["frame_rate"],
+                             ambient=session.get("switched", False))
+            return
+        live.write_files(session["state"], values, session["values"].get("frame_rate", 30))
+
+    def live_status(self):
+        session = self.running if self.busy else None
+        if session is None:
+            return {"running": False, "frames": None, "reason": "No game is running."}
+        frames = builds.frame_rate(session["state"] / "logs", self.started_at - 5)
+        reason = ("" if frames else
+                  "The runtime prints its frame rate only with Record performance data on (needs restart). "
+                  "The in-game overlay (F9) shows it at any time.")
+        return {"running": True, "frames": frames, "reason": reason}
 
     def snapshot(self):
         values = self.settings()
@@ -239,11 +424,17 @@ class Worker:
                                name="" if secret else info["name"], detail="" if secret else info["detail"])
         else:
             trophy_catalog_error = "Select a valid game folder to show installed achievement artwork."
+        available = self.build_list()
+        fields, waiting, build = self.annotate(fields, values, available)
         return {"version": 1, "settings": values, "fields": fields, "pages": PAGES,
                 "trophies": trophies, "trophy_error": trophy_error,
                 "trophy_catalog": trophy_catalog, "trophy_catalog_error": trophy_catalog_error,
                 "languages": LANGUAGES, "translations": table(values.get("ui_language", "en")),
                 "game": readiness, "state_dir": str(self.state), "installation": str(self.installation),
+                "builds": available, "build": build, "restart_needed": waiting,
+                "ao_presets": {name: live.preset_values(name) for name in live.AO_PRESETS},
+                "defaults": self.default_settings(),
+                "my_settings": self.my_settings(self.default_settings()),
                 "busy": self.busy, "logfile": str(self.logfile) if self.logfile else "",
                 "last_exit": self.last_exit, "logs": self.log_tail[-100:],
                 "timing": self.timing(values),
@@ -353,9 +544,13 @@ class Worker:
                 data = data[:2048] + "\n[Full output is retained in the session log.]\n"
             self.log_tail.append(data)
             self.log_tail = self.log_tail[-200:]
+        elif kind == "started":
+            self.process_id = data
         elif kind == "done":
             self.last_exit = data[0]
             self.busy = False
+            self.running = None
+            self.process_id = None
         self.emit(kind, data)
 
     def start(self, params):
@@ -372,6 +567,13 @@ class Worker:
         validate_patch({key: value for key, value in values.items()
                         if key in FIELD_BY_KEY and FIELD_BY_KEY[key]["available"]})
         self.safe_state()
+        build = self.selected_build(values)
+        if build is not None and build["reason"]:
+            raise ValueError(build["label"] + ": " + build["reason"])
+        if build is not None and build["id"] != builds.DEVELOPMENT:
+            if mode != "play" or backup:
+                raise ValueError("A release is only played. Choose the Development build for this.")
+            return self.start_release(values, build)
         if mode == "play":
             legacy.validate_launch_game(Path(values["game_dir"]), values)
         else:
@@ -382,16 +584,49 @@ class Worker:
                                          state=self.state, stop_file=stop)
         if mode == "prepare":
             command.append("--prepare-only")
+        supported = mode == "play" and self.live_support(values, build)
         if backup:
             self.restore(backup)
         self.state.mkdir(parents=True, exist_ok=True)
+        if supported:
+            live.write_files(self.state, values, values.get("frame_rate", 30))
+            command += ["--live-controls", "1"]
+        self.running = {"build": build, "values": dict(values), "live": supported, "state": self.state}
+        return self.launch(command, stop, mode, self.installation)
+
+    def start_release(self, values, build):
+        """Run the release's own script; only its state folder receives the live files."""
+        script = values.get("release_script")
+        if script not in build["scripts"]:
+            script = self.default_script(build)
+        folder = Path(build["folder"])
+        state = Path(build["state"]) if build["state"] else self.state
+        self.state.mkdir(parents=True, exist_ok=True)
+        environment = None
+        supported = build["live"] and state.is_dir()
+        engine_fps = 0
+        if supported:
+            # The script's own rate: the launcher's frame cap can only throttle below it.
+            found = re.search(r"--frame-rate (\d+)", (folder / script).read_text(errors="replace"))
+            engine_fps = int(found.group(1)) if found else 30
+            live.write_files(state, values, engine_fps, ambient=False)
+            environment = {**os.environ, "ORDER1886_RT_TUNING": str(state / live.TUNING_FILE),
+                           "ORDER1886_LIVE_SETTINGS": str(state / live.SETTINGS_FILE)}
+        self.running = {"build": build, "values": dict(values), "live": supported, "state": state,
+                        "frame_rate": engine_fps}
+        command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(folder / script)]
+        return self.launch(command, self.state / ("stop-" + uuid.uuid4().hex), "play", folder, environment)
+
+    def launch(self, command, stop, mode, cwd, environment=None):
         self.stop_file = stop
-        self.logfile = self.state / ("launcher-" + time.strftime("%Y%m%d-%H%M%S") + "-" + token[:8] + ".log")
+        self.logfile = self.state / ("launcher-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8] + ".log")
         self.cancelled = threading.Event()
         self.busy = True
         self.last_exit = None
+        self.process_id = None
+        self.started_at = time.time()
         self.thread = threading.Thread(target=legacy.session_worker,
-            args=(command, self.logfile, self, self.cancelled, stop, mode, self.installation), daemon=True)
+            args=(command, self.logfile, self, self.cancelled, stop, mode, cwd, environment), daemon=True)
         self.thread.start()
         return {"started": True, "logfile": str(self.logfile)}
 
@@ -422,6 +657,15 @@ class Worker:
             return self.report(params)
         if method == "session.start":
             return self.start(params)
+        if method == "performance.live":
+            return self.live_status()
+        if method == "session.stop" and self.busy and self.running is not None and (
+                (self.running["build"] or {}).get("id", builds.DEVELOPMENT) != builds.DEVELOPMENT):
+            # A release script takes no stop file: close the game window it opened.
+            found = builds.runtime_processes(self.process_id) if self.process_id else []
+            if not [pid for pid in found if order1886.request_runtime_close(pid)]:
+                raise ValueError("The release is still starting. Stop it again once the game window is open.")
+            return {"stopping": True}
         if method == "session.stop":
             self.cancelled.set()
             if self.busy and self.stop_file is not None:
@@ -434,7 +678,8 @@ class Worker:
             return order1886.mods.discover(order1886.mods.resolve_root(values.get("mods_dir", ""), self.installation))
         if method == "patches.list":
             return self.list_patches()
-        self.require_idle()
+        if method not in ("settings.set", "settings.profile"):
+            self.require_idle()
         if method == "patches.apply":
             return self.apply_patch(params)
         if method == "updates.preflight":
@@ -443,13 +688,15 @@ class Worker:
             # The helper must reacquire and hold this lock across replacement.
             with order1886.session_lock(self.state):
                 return {"ready": True}
-        if method in ("settings.set", "settings.reset"):
-            patch = params.get("values")
+        if method in ("settings.set", "settings.reset", "settings.profile"):
+            patch = (self.profile_patch(params.get("name")) if method == "settings.profile"
+                     else params.get("values"))
             if method == "settings.reset":
                 page = params.get("page")
                 if page not in {p["id"] for p in PAGES}:
                     raise ValueError("Unknown settings page.")
-                defaults = legacy.load_launch_settings(self.state, {})
+                defaults = legacy.load_launch_settings(
+                    self.state, dict(DEVELOPMENT_DEFAULTS) if self.workspace is not None else {})
                 patch = {f["key"]: defaults.get(f["key"], f["default"]) for f in FIELDS
                          if f["page"] == page and f["available"]}
             validate_patch(patch)
@@ -484,6 +731,7 @@ class Worker:
                                           values.get("mods_enabled", False), values.get("mod_order", []))
             with self.state_lock():
                 legacy.save_settings(self.state / "settings.json", values)
+            self.apply_live(values)
             return self.snapshot()
         if method == "saves.restore":
             self.confirm(params)
@@ -517,7 +765,10 @@ class Worker:
 
     def close(self):
         if self.busy:
-            self.dispatch("session.stop", {})
+            try:
+                self.dispatch("session.stop", {})
+            except ValueError:
+                return  # A release that has no window yet keeps running.
             if self.thread:
                 self.thread.join(timeout=15)
 

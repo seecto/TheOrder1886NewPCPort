@@ -8,9 +8,51 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include "ps4_perf_stats.h"
 
 namespace Ps4Settings {
+
+// Published before GPU threads start. Guest VMULSS reads one aligned 32-bit value.
+// Auto follows the generation that is actually presented. With N generated frames per real one the
+// amount is divided by the multiplier, 1/(N+1) (DLSS-FG Programming Guide 310.7.0: half for single
+// frame generation, 1/4 at 4x). A history reset or a cut shows a real frame on its own, so the
+// reduced amount is held for AutoBlurGrace real frames; with generation off or given up it ends at
+// once. Until a generated frame has been presented the authored amount stays.
+inline float* auto_blur_scale = nullptr;
+constexpr unsigned AutoBlurGrace = 10;
+inline unsigned auto_blur_misses = 0; ///< presenting thread only
+
+/// Called once per real frame by the presenting thread. `generated` is the number of generated
+/// frames presented with it, `generation_on` whether frame generation is still asked for and able.
+inline void UpdateAutoBlur(unsigned generated, bool generation_on) {
+    if (!auto_blur_scale) {
+        return;
+    }
+    std::atomic_ref<float> scale(*auto_blur_scale);
+    const float before = scale.load(std::memory_order_relaxed);
+    float after = before;
+    if (!generation_on) {
+        after = 1.0f;
+        auto_blur_misses = 0;
+    } else if (generated) {
+        after = 1.0f / static_cast<float>(generated + 1);
+        auto_blur_misses = 0;
+    } else if (before < 1.0f && ++auto_blur_misses >= AutoBlurGrace) {
+        after = 1.0f;
+        auto_blur_misses = 0;
+    }
+    if (after == before) {
+        return;
+    }
+    scale.store(after, std::memory_order_relaxed);
+    static unsigned said = 0; // menus and videos also change it
+    if (said < 64) {
+        ++said;
+        std::printf("Motion blur: Auto scale %.3f (%s)\n", after,
+                    after < 1.0f ? "generated frames presented" : "no generated frames");
+    }
+}
 
 enum Upscaler : int { UpscalerOff = 0, UpscalerFsr3 = 1, UpscalerFsr4 = 2, UpscalerFsr411 = 3,
                       UpscalerTaa = 4, UpscalerDlss = 5, UpscalerCount };
@@ -68,10 +110,42 @@ struct Values {
     /// Set by the presenter: the game's image and the window it is shown in, in pixels.
     std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};
     std::atomic<int> frames_queued{1};
+    /// NVIDIA Reflex (VK_NV_low_latency2): 0 off, 1 on, 2 on with boost. Live.
+    std::atomic<int> reflex{0};
+    /// DLSS Frame Generation (vk_order_framegen.cpp): how many frames are generated between two
+    /// real ones: 0 off, 1 (2x), 2 (3x) or 3 (4x). Off by default. Live. It runs with Reflex.
+    std::atomic<int> frame_generation{0};
+    /// Who generates them: 0 DLSS-G, 1 AMD FSR 3 frame interpolation (2x). From
+    /// ORDER1886_FG_PROVIDER=fsr; fixed at launch.
+    std::atomic<int> fg_provider{0};
+    /// Frame generation also gets the picture without the interface (vk_order_uisplit.h). Live.
+    std::atomic<bool> fg_hudless{false};
+    /// Reflex 2 Frame Warp (vk_order_warp.cpp), and the most it may turn the picture, in tenths of
+    /// a degree. Off by default. Live. It runs with Reflex and not while frames are generated.
+    std::atomic<bool> frame_warp{false};
+    std::atomic<int> frame_warp_reach{19};
+    /// The Reflex mode to run with: the chosen one, and at least 1 while frames are generated.
+    int ReflexMode() const {
+        const int mode = reflex.load();
+        return mode == 0 && (frame_generation.load() || frame_warp.load()) ? 1 : mode;
+    }
+    /// Which sharpening pass `rcas` and `rcas_strength` drive: 0 RCAS, 1 NVIDIA NVSharpen,
+    /// 2 AMD FidelityFX CAS. Live.
+    std::atomic<int> sharpener{0};
+    /// DLSS 5 neural rendering over the film pass (vk_order_neural.cpp). Off by default. Live.
+    /// Strength, detail, local tone and skin detail are percentages; skin -1 is the model's own.
+    std::atomic<bool> neural_rendering{false}, neural_auto_mask{true};
+    std::atomic<int> neural_strength{100}, neural_style{1}, neural_detail{100};
+    std::atomic<int> neural_local_tone{0}, neural_skin{-1}, neural_preset{0};
+    /// The model's size as a percentage of the picture (100, 75, 50 or 25) and how many times it
+    /// runs over its own result (1 to 3). Live.
+    std::atomic<int> neural_scale{100}, neural_passes{1};
     /// Controller vibration strength in percent; 0 turns it off (runtime_pad.c). Live.
     std::atomic<int> vibration{100};
     std::atomic<bool> mouse_look{true}, mouse_invert_y{false};
     std::atomic<int> mouse_sensitivity{100};
+    std::atomic<int> bar_fill{0}; // cinematic bars: 0 keep, 1 zoom, 2 stretch
+    std::atomic<int> mash_assist{1}; // presses per real press while the game's mash meter runs
     // Startup: run.py turns them into patches and environment variables; "Apply and restart".
     std::atomic<bool> deferred_readback{false};
     std::atomic<bool> stale_readback{false};
@@ -126,6 +200,12 @@ bool FixedRenderSession();
 bool GraphicsNeedRestart();
 /// Writes the file (menu changes).
 void Save();
+/// ORDER1886_LIVE_SETTINGS=<file> names a launcher-owned file of "name value" lines.
+bool LiveEnabled();
+/// Applies what changed in that file, at most four times a second; one thread only (the
+/// presenter). Only names whose readers look again every frame are accepted, and only a
+/// value that differs from the file's last one, so the keys and the menu keep their say.
+void PollLive();
 
 /// Render resolution divisor of a preset (1.0 native, 1.5 quality, ...).
 float PresetScale(int preset);

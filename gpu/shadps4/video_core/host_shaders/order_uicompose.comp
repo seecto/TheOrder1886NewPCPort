@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Where the HUD drew (order_uimask.comp) `top` stands, elsewhere `bottom` (vk_order_uisplit.cpp).
+// The frame without its HUD is the finished frame with the picture from before the HUD in those
+// places; outside the HUD the two are the same pixels. Frame warp (vk_order_warp.cpp) puts the HUD
+// back over the turned picture, and there the HUD's dark backdrops have to show the turned picture
+// too: `under` is the unturned one, and what the HUD darkened of it is darkened of `bottom`.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D bottom;
+layout(binding = 1) uniform texture2D top; // composed like the frame
+layout(binding = 2) uniform sampler2D mask; // nearest; in the game's picture
+layout(binding = 3) uniform texture2D under;
+layout(binding = 4, rgba8) uniform writeonly image2D result;
+
+layout(push_constant) uniform Constants {
+    vec4 picture; // where the game's picture is in the frame: origin and size, in uv
+    uint layered; // 1: `top` is the HUD over `under`, to be put over `bottom`
+};
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(result);
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    const vec2 q = ((vec2(p) + 0.5) / vec2(size) - picture.xy) / picture.zw;
+    bool ui = false;
+    if (all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))) {
+        // The HUD within two or three pixels: its edges spread that far through the filters.
+        const vec2 texel = 1.0 / vec2(textureSize(mask, 0));
+        for (int y = -2; y <= 2; y += 2) {
+            for (int x = -2; x <= 2; x += 2) {
+                const vec4 near = textureGather(mask, q + vec2(x, y) * texel);
+                ui = ui || any(greaterThan(near, vec4(0.5)));
+            }
+        }
+    }
+    vec4 color = ui ? texelFetch(top, p, 0) : texelFetch(bottom, p, 0);
+    if (ui && layered != 0) {
+        // Per channel: brighter than the picture under it is the HUD's own light; darker is that
+        // share of the picture shining through.
+        const vec3 before = texelFetch(under, p, 0).rgb;
+        const vec3 share = mix(vec3(1.0), color.rgb / max(before, vec3(1.0 / 255.0)),
+                               greaterThan(before, vec3(0.0)));
+        color.rgb = mix(texelFetch(bottom, p, 0).rgb * min(share, vec3(1.0)), color.rgb,
+                        greaterThan(color.rgb, before + vec3(1.5 / 255.0)));
+    }
+    imageStore(result, p, color);
+}

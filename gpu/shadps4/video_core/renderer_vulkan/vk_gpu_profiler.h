@@ -38,6 +38,25 @@ public:
         WriteTimestamp(key);
     }
 
+    /// Starts a segment later, inside one recorded function: reserves its timestamp here, in
+    /// recording order, for Stamp there. Every reserved one must be written.
+    [[nodiscard]] u32 Reserve(u64 key, const char* name) {
+        if (!described.contains(key)) {
+            described.emplace(key, name);
+        }
+        if (used[slice] + 1 >= SliceQueries) {
+            return ~0u;
+        }
+        keys[slice].push_back(key);
+        current = key;
+        return slice * SliceQueries + used[slice]++;
+    }
+    void Stamp(vk::CommandBuffer cmdbuf, u32 query) const {
+        if (query != ~0u) {
+            cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *pool, query);
+        }
+    }
+
     /// The label of the open segment, for Resume after a nested segment (transfers).
     [[nodiscard]] u64 Current() const noexcept {
         return current;

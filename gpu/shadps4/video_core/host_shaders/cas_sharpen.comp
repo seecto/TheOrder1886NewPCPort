@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: Copyright 2026 The Order: 1886 port
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// AMD FidelityFX CAS in sharpen-only mode (third_party/cas, MIT), an alternative to RCAS in
+// FsrPass. CAS filters linear light in 0..1. A linear input is taken as it is; an sRGB encoded
+// one is decoded for the filter and encoded again after it, so the output stays in the input's
+// space. An HDR frame follows fsr.comp's RCAS, whose result is squared on the way out: here the
+// input is squared before the filter.
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#define A_GPU 1
+#define A_GLSL 1
+#include "fsr/ffx_a.h"
+
+layout (push_constant) uniform const_buffer
+{
+    uvec4 Const0;
+    uvec4 Const1;
+    uvec2 Size;
+    uint kSrgbInput;
+    uint kSquareInput;
+};
+
+layout (set = 0, binding = 0) uniform texture2D InputTexture;
+layout (set = 0, binding = 1, rgba16f) uniform writeonly image2D OutputTexture;
+layout (set = 0, binding = 2) uniform sampler InputSampler;
+
+AF3 CasLoad(ASU2 p)
+{
+    return texelFetch(sampler2D(InputTexture, InputSampler),
+                      clamp(p, ivec2(0), ivec2(Size) - 1), 0).rgb;
+}
+
+float SrgbDecode(float c)
+{
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+float SrgbEncode(float c)
+{
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+void CasInput(inout AF1 r, inout AF1 g, inout AF1 b)
+{
+    if (kSrgbInput != 0u) {
+        r = SrgbDecode(r);
+        g = SrgbDecode(g);
+        b = SrgbDecode(b);
+    } else if (kSquareInput != 0u) {
+        r *= r;
+        g *= g;
+        b *= b;
+    }
+}
+
+#include "../../../third_party/cas/ffx_cas.h"
+
+layout (local_size_x = 8, local_size_y = 8) in;
+void main()
+{
+    const uvec2 pos = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pos, Size))) {
+        return;
+    }
+    vec3 c;
+    CasFilter(c.r, c.g, c.b, pos, Const0, Const1, true);
+    if (kSrgbInput != 0u) {
+        c = vec3(SrgbEncode(c.r), SrgbEncode(c.g), SrgbEncode(c.b));
+    }
+    imageStore(OutputTexture, ivec2(pos), vec4(c, 1.0));
+}

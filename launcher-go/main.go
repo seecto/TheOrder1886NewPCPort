@@ -34,6 +34,7 @@ type App struct {
 	connectMu       sync.Mutex
 	shutdownStarted bool
 	direct          bool
+	webview         string // profile folder of the window; inside the state folder when empty
 
 	updateMu     sync.Mutex
 	update       UpdateStatus
@@ -310,7 +311,29 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	// Without --project-root the exe finds its source tree itself, and inside the engineering
+	// workspace it uses the workspace's Python, libraries and the player's save state.
+	explicit := map[string]bool{}
+	flag.Visit(func(used *flag.Flag) { explicit[used.Name] = true })
+	webview := ""
+	if !explicit["project-root"] {
+		root = findRoot(root)
+	}
 	stateDir := *state
+	if workspace := findWorkspace(root); workspace != "" && isFile(filepath.Join(root, "launcher", "order1886_worker.py")) {
+		for name, value := range developmentEnvironment(workspace) {
+			if err = os.Setenv(name, value); err != nil {
+				panic(err)
+			}
+		}
+		if found := workspacePython(workspace); found != "" && !explicit["python"] {
+			*python = found
+		}
+		if stateDir == "" {
+			stateDir = workspaceState(workspace)
+			webview = filepath.Join(root, "user", "launcher-webview")
+		}
+	}
 	if stateDir == "" {
 		stateDir = filepath.Join(root, "user", "order1886")
 	}
@@ -329,7 +352,7 @@ func main() {
 		}
 		return
 	}
-	app := &App{root: root, state: stateDir, python: *python, direct: *direct}
+	app := &App{root: root, state: stateDir, python: *python, direct: *direct, webview: webview}
 	if blocked {
 		app.startupError = blockedReason
 	}

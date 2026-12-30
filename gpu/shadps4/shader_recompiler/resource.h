@@ -12,6 +12,7 @@
 #include "common/assert.h"
 #include "common/types.h"
 #include "shader_recompiler/ir/type.h"
+#include "shader_recompiler/ir/passes/fmask_identity.h"
 #include "video_core/amdgpu/resource.h"
 
 #include <boost/container/static_vector.hpp>
@@ -173,6 +174,8 @@ enum class SharpFetchPostOp : u8 {
     ForceRepeatXyzClamp,
     ForceLastTexelXyClamp,
     ClearAnisoRatioAndThreshold,
+    // Host-owned SSR carrier. Never fetches or dereferences a guest descriptor.
+    OrderReflectionCarrier,
 };
 
 enum class BufferType : u8 {
@@ -184,6 +187,7 @@ enum class BufferType : u8 {
     SharedMemory,
     ClipPlanes,
     ReadConst,
+    GeometryCapture, // append: persisted BufferType values must remain stable
 };
 
 /// Invalid ReadConst pointers logged so far; later ones bind the null buffer silently.
@@ -280,6 +284,10 @@ enum class MipStorageFallbackMode : u16 {
     ConstantIndex,
 };
 
+// Count descriptor rejections, not dispatches. A single record can be examined
+// by both translation and specialization before Vulkan binds the image.
+inline std::atomic<u64> order_unbound_fmask_rejections{0};
+
 struct ImageResource {
     SharpFetch<AmdGpu::Image> sharp_fetch{};
     UniformResourceGuard uniform_guard{};
@@ -307,6 +315,11 @@ struct ImageResource {
     constexpr bool IsUniformlyInactive(const auto& info) const { return InactiveGuardCount(info).has_value(); }
 
     constexpr AmdGpu::Image GetSharp(const auto& info) const noexcept {
+        if (post_op == SharpFetchPostOp::OrderReflectionCarrier) {
+            // Shape only: the renderer supplies the actual current-frame view.
+            // A null descriptor remains a typed float2D image for safe fallback.
+            return AmdGpu::Image::Null(false);
+        }
         if (const auto count = InactiveGuardCount(info)) {
             if (!std::is_constant_evaluated()) {
                 if constexpr (requires { info.pgm_hash; info.hw_stage; }) {
@@ -342,6 +355,35 @@ struct ImageResource {
             UNREACHABLE_MSG("Validated image descriptor fetch failed");
         }
         if (!std::is_constant_evaluated()) TraceImageSharp(info, sharp_fetch, image, is_r128);
+        // The optional image of this compute program can contain constants when
+        // unbound. Reject the observed malformed T# before FMask classification,
+        // using the same typed null for compilation, specialization and binding.
+        if constexpr (requires { info.pgm_hash; info.hw_stage; decltype(info.hw_stage)::Compute; }) {
+            if (info.pgm_hash == 0xa7b66f58 && info.hw_stage == decltype(info.hw_stage)::Compute &&
+                !is_written && !is_atomic && !is_depth && !is_r128 &&
+                post_op == SharpFetchPostOp::None && sharp_fetch.load_mask == 0xff &&
+                (image.Address() == 0 || image.num_format == 15 ||
+                 (AmdGpu::IsFmask(image.GetDataFmt()) &&
+                  !Optimization::FmaskIdentityTexel(image.DstSelect())))) {
+                bool exact_source = true;
+                for (u32 i = 0; i < 8; ++i) {
+                    exact_source &= sharp_fetch.offsets[i] == 44 + i;
+                }
+                if (exact_source) {
+                    const auto count = order_unbound_fmask_rejections.fetch_add(
+                        1, std::memory_order_relaxed) + 1;
+                    if (std::has_single_bit(count)) {
+                        LOG_WARNING(Render_Recompiler,
+                                    "Rejected malformed Order image: shader=0xa7b66f58 "
+                                    "offset=44 address={:#x} format={} num={} selectors={},{},{},{} count={}",
+                                    image.Address(), u32(image.data_format), u32(image.num_format),
+                                    u32(image.dst_sel_x), u32(image.dst_sel_y), u32(image.dst_sel_z),
+                                    u32(image.dst_sel_w), count);
+                    }
+                    return AmdGpu::Image::Null(false);
+                }
+            }
+        }
         if (post_op == SharpFetchPostOp::ConvertCubeTo2DArray) {
             image.type = u64(AmdGpu::ImageType::Color2DArray);
             image.depth = (image.depth + 1) * 6 - 1;

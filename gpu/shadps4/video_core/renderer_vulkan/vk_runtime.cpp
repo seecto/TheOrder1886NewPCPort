@@ -875,6 +875,10 @@ void Runtime::AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size
         memo = {range.resource, range.range_start, range.range_end, access_epoch, u32(access)};
     };
     if (src_access & WRITE_MASK) {
+        for (auto& watch : write_watches) {
+            watch.armed &= watch.resource != range.resource || range.range_start >= watch.end ||
+                           range.range_end < watch.begin;
+        }
         insert(Access::Write);
     }
     if (src_access & READ_MASK) {

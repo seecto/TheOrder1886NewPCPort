@@ -49,6 +49,11 @@ HEAP_SIZE = 0x28e00000
 HEAP_SITES = ((0x298d0b, bytes.fromhex('ba0000e028'), 1), (0x298d33, bytes.fromhex('be0000e028'), 1),
               (0x298d63, bytes.fromhex('48c705c29741010000e028'), 7), (0x2997cc, bytes.fromhex('be0000e028'), 1))
 RETAIL_DMEM_MB = 5056
+# Multisampling: the game ships with 2 samples and still parses `-msaa 1|2|4` (table at 0xf1300c).
+# Four samples double the multisampled scene color, its companions and depth, which live in
+# partition A; the extra room is per retail-sized scene and scales like the partitions.
+RETAIL_MSAA, MSAA_MODES = 2, (2, 4)
+MSAA4_EXTRA = 0x5000000
 WARNING = ('Render sizes other than the original are experimental: image quality, memory use and '
            'gameplay require verification. Select Original to recover.')
 
@@ -75,34 +80,45 @@ def scene_size(width, aspect):
     return (w, h) if aspect == '16:9' else (w, round(w / 2.4))
 
 
-def stack(width, aspect='original'):
+def validate_msaa(msaa):
+    if int(msaa) not in MSAA_MODES:
+        raise ValueError('MSAA must be 2 (original) or 4 samples')
+    return int(msaa)
+
+
+def is_original(width, msaa=RETAIL_MSAA):
+    return validate_width(width) == NATIVE_WIDTH and validate_msaa(msaa) == RETAIL_MSAA
+
+
+def stack(width, aspect='original', msaa=RETAIL_MSAA):
     """Partition sizes for this scene, in whole MiB like the retail ones."""
     w, h = scene_size(width, aspect)
     ratio = max(1.0, w * h / (1920 * 800))
     size = {key: -(-int(value * ratio) // 0x100000) * 0x100000 for key, value in STACK.items()}
+    if validate_msaa(msaa) == 4:
+        size['a'] += -(-int(MSAA4_EXTRA * ratio) // 0x100000) * 0x100000
     return {**size, 'a+b': size['a'] + size['b'], 'total': size['a'] + size['b'] + size['c']}
 
 
-def growth(width, aspect='original'):
+def growth(width, aspect='original', msaa=RETAIL_MSAA):
     """Bytes the GPU heap, and so guest direct memory, grows by: whole 2 MiB pages."""
-    return -(-(stack(width, aspect)['total'] - sum(STACK.values())) // 0x200000) * 0x200000
+    return -(-(stack(width, aspect, msaa)['total'] - sum(STACK.values())) // 0x200000) * 0x200000
 
 
-def dmem_mb(width, aspect='original'):
-    return RETAIL_DMEM_MB + -(-growth(width, aspect) // (1 << 20))
+def dmem_mb(width, aspect='original', msaa=RETAIL_MSAA):
+    return RETAIL_DMEM_MB + -(-growth(width, aspect, msaa) // (1 << 20))
 
 
-def recipe(width, aspect='original'):
-    width = validate_width(width)
-    if (width != NATIVE_WIDTH and (HEAP_SIZE + growth(width, aspect) >= 1 << 31
-                                   or stack(width, aspect)['a+b'] >= 1 << 31)):
+def recipe(width, aspect='original', msaa=RETAIL_MSAA):
+    original, sizes = is_original(width, msaa), stack(width, aspect, msaa)
+    if not original and (HEAP_SIZE + growth(width, aspect, msaa) >= 1 << 31 or sizes['a+b'] >= 1 << 31):
         raise ValueError(f'Render width {width} is too large for the {aspect} aspect')
-    if width == NATIVE_WIDTH:
+    if original:
         return dict(id='order1886-original-resolution-v1', render_width=width, experimental=False)
     w, h = size(width)
     return dict(id='order1886-resolution-v1', render_width=w, render_height=h, aspect_ratio=aspect,
-                scene_size=list(scene_size(width, aspect)), stack_total=hex(stack(width, aspect)['total']),
-                heap_size=hex(HEAP_SIZE + growth(width, aspect)), dmem_mb=dmem_mb(width, aspect),
+                scene_size=list(scene_size(width, aspect)), stack_total=hex(sizes['total']), msaa=msaa,
+                heap_size=hex(HEAP_SIZE + growth(width, aspect, msaa)), dmem_mb=dmem_mb(width, aspect, msaa),
                 experimental=True,
                 title_ids=list(timing.editions.TITLE_IDS), branch_rva=hex(BRANCH_RVA),
                 store_rvas=[hex(rva) for rva, _ in STORES + SCENE],
@@ -112,8 +128,8 @@ def recipe(width, aspect='original'):
                 author='illusion; viewport stores and verification by this project', warning=WARNING)
 
 
-def recipe_sha256(width, aspect='original'):
-    return hashlib.sha256(json.dumps(recipe(width, aspect), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+def recipe_sha256(width, aspect='original', msaa=RETAIL_MSAA):
+    return hashlib.sha256(json.dumps(recipe(width, aspect, msaa), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def sites():
@@ -121,10 +137,10 @@ def sites():
             *((rva, expected) for rva, expected, _ in HEAP_SITES)]
 
 
-def validate_source(eboot, width, metadata, aspect='original'):
-    profile = {**recipe(width, aspect), 'recipe_sha256': recipe_sha256(width, aspect), 'applied': False,
+def validate_source(eboot, width, metadata, aspect='original', msaa=RETAIL_MSAA):
+    profile = {**recipe(width, aspect, msaa), 'recipe_sha256': recipe_sha256(width, aspect, msaa), 'applied': False,
                'source_verified': False, 'gameplay_verified': False}
-    if profile['render_width'] == NATIVE_WIDTH:
+    if is_original(width, msaa):
         return profile
     profile.update(timing.verify_source_identity(eboot, metadata, sites(), feature='Render size',
                                                 recovery='Select the original render size to recover.'))
@@ -133,7 +149,8 @@ def validate_source(eboot, width, metadata, aspect='original'):
 
 def apply_prepared(boot, profile):
     width = validate_width(profile['render_width'])
-    if width == NATIVE_WIDTH:
+    msaa = profile.get('msaa', RETAIL_MSAA)
+    if is_original(width, msaa):
         return dict(profile)
     path = Path(boot).resolve()
     if profile.get('source_eboot') and path == Path(profile['source_eboot']).resolve():
@@ -145,20 +162,21 @@ def apply_prepared(boot, profile):
         if bytes(data[start + rva:start + rva + len(expected)]) != expected:
             raise ValueError(f'Render size instruction signature mismatch at RVA {rva:#x}')
     aspect = profile['aspect_ratio']
-    if not profile.get('source_verified') or profile.get('recipe_sha256') != recipe_sha256(width, aspect):
+    if not profile.get('source_verified') or profile.get('recipe_sha256') != recipe_sha256(width, aspect, msaa):
         raise ValueError('Render size source/recipe verification is missing or stale')
     before = hashlib.sha256(data).hexdigest()
-    data[start + BRANCH_RVA:start + BRANCH_RVA + 2] = REPLACEMENT_BRANCH
-    w, h = size(width)
-    for (rva, _), value in zip(STORES, (w, h, w, h)):
-        data[start + rva + 6:start + rva + 10] = struct.pack('<I', value)
-    for (rva, _), value in zip(SCENE, scene_size(width, aspect)):
-        data[start + rva + 1:start + rva + 5] = struct.pack('<I', value)
-    sizes = stack(width, aspect)
+    if width != NATIVE_WIDTH:
+        data[start + BRANCH_RVA:start + BRANCH_RVA + 2] = REPLACEMENT_BRANCH
+        w, h = size(width)
+        for (rva, _), value in zip(STORES, (w, h, w, h)):
+            data[start + rva + 6:start + rva + 10] = struct.pack('<I', value)
+        for (rva, _), value in zip(SCENE, scene_size(width, aspect)):
+            data[start + rva + 1:start + rva + 5] = struct.pack('<I', value)
+    sizes = stack(width, aspect, msaa)
     for rva, _, at, key in STACK_SITES:
         data[start + rva + at:start + rva + at + 4] = struct.pack('<I', sizes[key])
     for rva, _, at in HEAP_SITES:
-        data[start + rva + at:start + rva + at + 4] = struct.pack('<I', HEAP_SIZE + growth(width, aspect))
+        data[start + rva + at:start + rva + at + 4] = struct.pack('<I', HEAP_SIZE + growth(width, aspect, msaa))
     path.write_bytes(data)
     return {**profile, 'applied': True, 'boot_sha256_before': before,
             'boot_sha256_after': hashlib.sha256(data).hexdigest()}

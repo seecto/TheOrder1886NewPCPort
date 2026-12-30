@@ -1,0 +1,57 @@
+{
+  "active": "myprofile",
+  "profiles": {
+    "Profile 1": {
+      "frame_generation": "2x",
+      "reflex": "on",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "1",
+      "upscaler_mode": "quality",
+      "vsync": "off"
+    },
+    "Profile 2": {},
+    "Profile 3": {
+      "fg_hudless": "1",
+      "frame_generation": "2x",
+      "frame_warp": "on",
+      "neural_rendering": "on",
+      "reflex": "on",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "1"
+    },
+    "Profile 4": {
+      "fg_hudless": "1",
+      "frame_generation": "2x",
+      "frame_warp": "on",
+      "neural_rendering": "on",
+      "reflex": "on",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "1"
+    },
+    "myprofile": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "on",
+      "preset": "custom",
+      "preset_base": "ultra",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    }
+  }
+}

@@ -3,6 +3,7 @@
  * Without an audio device (ORDER1886_AUDIO=none), ports only follow the clock. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "runtime_stall.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,7 @@ static size_t buffers_out, ports_opened;
 
 static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec; }
 static void sleep_until(uint64_t deadline) {
+    ORDER_STALL_TIME(STALL_AUDIO_PACE);
 #ifdef _WIN32
     /* winpthreads' clock_nanosleep only takes CLOCK_REALTIME (EINVAL otherwise). */
     for (uint64_t now=now_ns(); now<deadline; now=now_ns()) compat_sleep_ns(deadline-now);
@@ -136,6 +138,9 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
                    && device.channels==2;
         SDL_AudioSpec spec={p->is_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16, p->downmix ? 2 : p->channels, 48000};
         p->stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
+        // Background test runs (ORDER1886_BACKGROUND_WINDOW=1) keep the audio clock but stay silent.
+        const char *background=getenv("ORDER1886_BACKGROUND_WINDOW");
+        if (p->stream && background && background[0]=='1') SDL_SetAudioStreamGain(p->stream,0.0f);
         if (p->stream) SDL_ResumeAudioStreamDevice(p->stream);
         else fprintf(stderr,"Runtime: SDL audio stream failed (%s); port %d uses the timer sink\n",SDL_GetError(),id);
     }

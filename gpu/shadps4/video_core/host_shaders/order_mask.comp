@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copies the alpha of a cut-out material into plain memory, a byte a texel, where the rays of
+// order_rt.comp test it (renderer_vulkan/vk_order_scene.h).
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D material;
+layout(buffer_reference, scalar) writeonly buffer Mask { uint word[]; };
+
+layout(push_constant) uniform Constants {
+    uvec2 mask;
+    uvec2 size; // a multiple of four wide
+    float lod;
+};
+
+void main() {
+    const uvec2 p = gl_GlobalInvocationID.xy; // x in words
+    if (p.x >= size.x / 4 || p.y >= size.y) {
+        return;
+    }
+    vec4 alpha;
+    for (int i = 0; i < 4; ++i) {
+        alpha[i] = textureLod(material, (vec2(p.x * 4 + i, p.y) + 0.5) / vec2(size), lod).a;
+    }
+    Mask(mask).word[p.y * (size.x / 4) + p.x] = packUnorm4x8(alpha);
+}

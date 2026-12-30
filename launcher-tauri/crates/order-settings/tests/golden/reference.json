@@ -1,0 +1,1944 @@
+{
+  "active_play_cmd": [
+    "@echo off",
+    "setlocal",
+    "set \"REPO=C:\\Port\\releases\\R03.12-motion-blur-dof\"",
+    "for %%I in (\"%REPO%\\..\\..\") do set \"PROJECT=%%~fI\"",
+    "set \"ENG=%PROJECT%\\engineering\"",
+    "set \"PYTHON=%ENG%\\tools\\python\\Scripts\\python.exe\"",
+    "set \"TEMP=%PROJECT%\\tmp\"",
+    "set \"TMP=%TEMP%\"",
+    "set \"TMPDIR=%TEMP%\"",
+    "set \"PYTHONDONTWRITEBYTECODE=1\"",
+    "set \"__GL_SHADER_DISK_CACHE=1\"",
+    "set \"__GL_SHADER_DISK_CACHE_PATH=%ENG%\\runs\\driver-cache-R03.12-motion-blur-dof\"",
+    "set \"__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1\"",
+    "set \"MSYS2_ROOT=%REPO%\"",
+    "set \"ORDER1886_NR_DIR=C:\\Port\\play\\dlss\"",
+    "set \"PATH=%REPO%\\out;%PATH%\"",
+    "if not exist \"%PYTHON%\" exit /b 1",
+    "if not exist \"%REPO%\\out\\order1886-runtime.exe\" exit /b 1",
+    "if not exist \"%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private\\session.lock\" exit /b 1",
+    "pushd \"%REPO%\" || exit /b 1",
+    "\"%PYTHON%\" \"%REPO%\\order1886.py\" --game-dir \"%PROJECT%\\TheOrder1886PKG\\CUSA00076\" --runtime \"%REPO%\\out\\order1886-runtime.exe\" --state-dir \"%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private\" --render-width 3840 --output-resolution 3840x2160 --presentation-filter linear --display-mode borderless --frame-rate 60 --vsync 1 --anisotropy 16 --async-shaders 0 --shadow-quality high --ambient-occlusion 1 --reflections 1 --level-recipes 1 --reflection-coverage 1 --temporal dlss --menu-preload 1 --pad-snapshot 1 --mailbox-pacing 1 --menu-read-ahead 1 --keep-menu-caches 1 --device-staging-prewarm 1 --successor-drain 1 --ray-traced-ambient 1 --ray-tracing-switch 1 --live-controls 1 --motion-blur auto --anisotropy 16 --dlss-preset K --frame-generation 0 --frame-rate 60 --frame-warp 0 --motion-blur off --neural-rendering 1 --reflex on --output-resolution 3840x2160 --temporal dlss --sharpness 0 --ambient-occlusion 1 --ray-traced-ambient 1 --reflections 1 --render-width 2560 --sr-mip-bias 1 --sr-motion-repair 0 --shadow-quality high --frames-queued 1 --disable-effects motion_blur,depth_of_field --render-width 2560 --output-resolution 3840x2160 --dlss-output 3840x2160 --disable-effects motion_blur,depth_of_field",
+    "set \"RESULT=%ERRORLEVEL%\"",
+    "popd",
+    "exit /b %RESULT%"
+  ],
+  "active_profile": "myprofile",
+  "machine": {
+    "arch": "blackwell",
+    "display_h": 2160,
+    "display_w": 3840,
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "nvidia": true,
+    "ram_free_mib": 20480,
+    "ram_mib": 31232,
+    "refresh_hz": 120,
+    "threads": 24,
+    "vram_mib": 15977
+  },
+  "presets_beside_active_profile": {
+    "balanced": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "max-fps": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "120",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "performance",
+      "upscaler_sharpening": "off"
+    },
+    "performance": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "quality": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "auto",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "ultra": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "on",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    }
+  },
+  "profiles": {
+    "Default": {
+      "active_preset": "custom",
+      "changes": {},
+      "engine_rate": 60,
+      "extra_arguments": [],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "display-mode": "borderless",
+        "frame-rate": "60",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "auto",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "render-width": "3840",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 0",
+        "sharpener rcas",
+        "fg 0",
+        "fg_hudless 0",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 0",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "0",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "0",
+        "sr_motion_repair": "0"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 3840, full_frame: false, dlss: true, upscaling: true, reconstructs: false, dlss_preset: \"K\", multiplier: 1, hudless: false, warp: false, neural: false, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "on",
+        "display_mode": "borderless",
+        "dlss5": "off",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "off",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "off",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "off",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "native",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "on"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "fg_hudless": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "neural_rendering_auto_mask": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_local_tone": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_passes": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_preset": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_scale": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_skin_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_strength": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_style": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "sr_mip_bias": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {}
+    },
+    "Profile 1": {
+      "active_preset": "custom",
+      "changes": {
+        "frame_generation": "2x",
+        "reflex": "on",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1",
+        "upscaler_mode": "quality",
+        "vsync": "off"
+      },
+      "engine_rate": 60,
+      "extra_arguments": [
+        "--frame-generation",
+        "1",
+        "--motion-blur",
+        "off",
+        "--reflex",
+        "on",
+        "--render-width",
+        "2560",
+        "--sr-mip-bias",
+        "1",
+        "--sr-motion-repair",
+        "1",
+        "--disable-effects",
+        "motion_blur",
+        "--render-width",
+        "2560",
+        "--output-resolution",
+        "3840x2160",
+        "--dlss-output",
+        "3840x2160",
+        "--disable-effects",
+        "motion_blur,depth_of_field",
+        "--disable-effects",
+        "motion_blur",
+        "--experimental-sr-dof"
+      ],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "disable-effects": "motion_blur",
+        "display-mode": "borderless",
+        "dlss-output": "3840x2160",
+        "frame-generation": "1",
+        "frame-rate": "60",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "off",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "render-width": "2560",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "sr-mip-bias": "1",
+        "sr-motion-repair": "1",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 1",
+        "sharpener rcas",
+        "fg 1",
+        "fg_hudless 0",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 0",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "0",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 2560, full_frame: false, dlss: true, upscaling: true, reconstructs: true, dlss_preset: \"K\", multiplier: 2, hudless: false, warp: false, neural: false, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "on",
+        "display_mode": "borderless",
+        "dlss5": "off",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "2x",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "off",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "on",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "quality",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "off"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "motion_blur": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "neural_rendering_auto_mask": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_local_tone": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_passes": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_preset": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_scale": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_skin_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_strength": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_style": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "reflex": {
+          "blocked": [
+            "off"
+          ],
+          "locked": false,
+          "value": null
+        },
+        "render_width": {
+          "blocked": [],
+          "locked": true,
+          "value": "2560"
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {
+        "frame_generation": "2x",
+        "motion_blur": "off",
+        "reflex": "on",
+        "render_width": "2560",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1",
+        "upscaler_mode": "quality"
+      }
+    },
+    "Profile 2": {
+      "active_preset": "custom",
+      "changes": {},
+      "engine_rate": 60,
+      "extra_arguments": [],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "display-mode": "borderless",
+        "frame-rate": "60",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "auto",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "render-width": "3840",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 0",
+        "sharpener rcas",
+        "fg 0",
+        "fg_hudless 0",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 0",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "0",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "0",
+        "sr_motion_repair": "0"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 3840, full_frame: false, dlss: true, upscaling: true, reconstructs: false, dlss_preset: \"K\", multiplier: 1, hudless: false, warp: false, neural: false, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "on",
+        "display_mode": "borderless",
+        "dlss5": "off",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "off",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "off",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "off",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "native",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "on"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "fg_hudless": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "neural_rendering_auto_mask": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_local_tone": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_passes": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_preset": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_scale": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_skin_detail": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_strength": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "neural_rendering_style": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "sr_mip_bias": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {}
+    },
+    "Profile 3": {
+      "active_preset": "custom",
+      "changes": {
+        "fg_hudless": "1",
+        "frame_generation": "2x",
+        "frame_warp": "on",
+        "neural_rendering": "on",
+        "reflex": "on",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1"
+      },
+      "engine_rate": 60,
+      "extra_arguments": [
+        "--frame-generation",
+        "1",
+        "--neural-rendering",
+        "1",
+        "--reflex",
+        "on",
+        "--sr-motion-repair",
+        "1",
+        "--fg-hudless",
+        "1"
+      ],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "display-mode": "borderless",
+        "fg-hudless": "1",
+        "frame-generation": "1",
+        "frame-rate": "60",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "auto",
+        "neural-rendering": "1",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "render-width": "3840",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "sr-motion-repair": "1",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 1",
+        "sharpener rcas",
+        "fg 1",
+        "fg_hudless 1",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 1",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "1",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 3840, full_frame: false, dlss: true, upscaling: true, reconstructs: false, dlss_preset: \"K\", multiplier: 2, hudless: true, warp: false, neural: true, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "on",
+        "display_mode": "borderless",
+        "dlss5": "builtin",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "2x",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "on",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "on",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "on",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "native",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "on"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "reflex": {
+          "blocked": [
+            "off"
+          ],
+          "locked": false,
+          "value": null
+        },
+        "sr_mip_bias": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {
+        "fg_hudless": "1",
+        "frame_generation": "2x",
+        "neural_rendering": "on",
+        "reflex": "on",
+        "sr_motion_repair": "1"
+      }
+    },
+    "Profile 4": {
+      "active_preset": "custom",
+      "changes": {
+        "fg_hudless": "1",
+        "frame_generation": "2x",
+        "frame_warp": "on",
+        "neural_rendering": "on",
+        "reflex": "on",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1"
+      },
+      "engine_rate": 60,
+      "extra_arguments": [
+        "--frame-generation",
+        "1",
+        "--neural-rendering",
+        "1",
+        "--reflex",
+        "on",
+        "--sr-motion-repair",
+        "1",
+        "--fg-hudless",
+        "1"
+      ],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "display-mode": "borderless",
+        "fg-hudless": "1",
+        "frame-generation": "1",
+        "frame-rate": "60",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "auto",
+        "neural-rendering": "1",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "render-width": "3840",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "sr-motion-repair": "1",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 1",
+        "sharpener rcas",
+        "fg 1",
+        "fg_hudless 1",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 1",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "1",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "1"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 3840, full_frame: false, dlss: true, upscaling: true, reconstructs: false, dlss_preset: \"K\", multiplier: 2, hudless: true, warp: false, neural: true, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "on",
+        "display_mode": "borderless",
+        "dlss5": "builtin",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "2x",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "on",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "on",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "on",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "native",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "on"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "reflex": {
+          "blocked": [
+            "off"
+          ],
+          "locked": false,
+          "value": null
+        },
+        "sr_mip_bias": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {
+        "fg_hudless": "1",
+        "frame_generation": "2x",
+        "neural_rendering": "on",
+        "reflex": "on",
+        "sr_motion_repair": "1"
+      }
+    },
+    "myprofile": {
+      "active_preset": "custom",
+      "changes": {
+        "ambient_occlusion": "1",
+        "anisotropic_filtering": "on",
+        "chromatic_aberration": "on",
+        "depth_of_field": "off",
+        "dlssPreset": "K",
+        "film_grain": "on",
+        "frame_generation": "off",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frames_queued": "1",
+        "neural_rendering": "on",
+        "preset": "custom",
+        "preset_base": "ultra",
+        "ray_traced_ambient": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "resolution": "3840x2160",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "0",
+        "upscaler": "dlss",
+        "upscaler_mode": "quality",
+        "upscaler_sharpening": "off"
+      },
+      "engine_rate": 60,
+      "extra_arguments": [
+        "--anisotropy",
+        "16",
+        "--dlss-preset",
+        "K",
+        "--frame-generation",
+        "0",
+        "--frame-rate",
+        "60",
+        "--frame-warp",
+        "0",
+        "--motion-blur",
+        "off",
+        "--neural-rendering",
+        "1",
+        "--reflex",
+        "on",
+        "--output-resolution",
+        "3840x2160",
+        "--temporal",
+        "dlss",
+        "--sharpness",
+        "0",
+        "--ambient-occlusion",
+        "1",
+        "--ray-traced-ambient",
+        "1",
+        "--reflections",
+        "1",
+        "--render-width",
+        "2560",
+        "--sr-mip-bias",
+        "1",
+        "--sr-motion-repair",
+        "0",
+        "--shadow-quality",
+        "high",
+        "--frames-queued",
+        "1",
+        "--disable-effects",
+        "motion_blur,depth_of_field",
+        "--render-width",
+        "2560",
+        "--output-resolution",
+        "3840x2160",
+        "--dlss-output",
+        "3840x2160",
+        "--disable-effects",
+        "motion_blur,depth_of_field"
+      ],
+      "game_arguments": {
+        "ambient-occlusion": "1",
+        "anisotropy": "16",
+        "async-shaders": "0",
+        "device-staging-prewarm": "1",
+        "disable-effects": "motion_blur,depth_of_field",
+        "display-mode": "borderless",
+        "dlss-output": "3840x2160",
+        "dlss-preset": "K",
+        "frame-generation": "0",
+        "frame-rate": "60",
+        "frame-warp": "0",
+        "frames-queued": "1",
+        "game-dir": "%PROJECT%\\TheOrder1886PKG\\CUSA00076",
+        "keep-menu-caches": "1",
+        "level-recipes": "1",
+        "live-controls": "1",
+        "mailbox-pacing": "1",
+        "menu-preload": "1",
+        "menu-read-ahead": "1",
+        "motion-blur": "off",
+        "neural-rendering": "1",
+        "output-resolution": "3840x2160",
+        "pad-snapshot": "1",
+        "presentation-filter": "linear",
+        "ray-traced-ambient": "1",
+        "ray-tracing-switch": "1",
+        "reflection-coverage": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "render-width": "2560",
+        "runtime": "%REPO%\\out\\order1886-runtime.exe",
+        "shadow-quality": "high",
+        "sharpness": "0",
+        "sr-mip-bias": "1",
+        "sr-motion-repair": "0",
+        "state-dir": "%ENG%\\runs\\states\\release-r03.12-motion-blur-dof-private",
+        "successor-drain": "1",
+        "temporal": "dlss",
+        "vsync": "1"
+      },
+      "live_settings": [
+        "display_mode borderless",
+        "vsync 1",
+        "fps_limit 60",
+        "frames_queued 1",
+        "reflex 1",
+        "sharpener rcas",
+        "fg 0",
+        "fg_hudless 0",
+        "fw 0",
+        "fw_reach 1.9",
+        "rcas 0",
+        "rcas_strength 0",
+        "show_fps 0",
+        "overlay_fps 1",
+        "overlay_frametime 1",
+        "overlay_gpu 0",
+        "overlay_cpu 0",
+        "overlay_ram 0",
+        "overlay_vram 0",
+        "mouse_look 1",
+        "mouse_sensitivity 100",
+        "mouse_invert_y 0",
+        "nr 1",
+        "nr_strength 100",
+        "nr_style 1",
+        "nr_detail 100",
+        "nr_local_tone 0",
+        "nr_skin -1",
+        "nr_auto_mask 1",
+        "nr_preset 0",
+        "nr_scale 100",
+        "nr_passes 1"
+      ],
+      "live_tuning": [
+        "power 1.2",
+        "length 0.6",
+        "rays 2",
+        "specular 0.8",
+        "march 0.08",
+        "normals 32",
+        "passes 2",
+        "radius 0.7",
+        "reflections 1"
+      ],
+      "own": {
+        "ambient_occlusion": "1",
+        "ao_length": "0.6",
+        "ao_march": "0.08",
+        "ao_normals": "32",
+        "ao_passes": "2",
+        "ao_power": "1.2",
+        "ao_radius": "0.7",
+        "ao_rays": "2",
+        "ao_specular": "0.8",
+        "aspect_ratio": "original",
+        "button_prompts": "playstation",
+        "chromatic_aberration": "on",
+        "fg_hudless": "0",
+        "film_grain": "on",
+        "frames_queued": "1",
+        "mouse_invert_y": "0",
+        "mouse_look": "1",
+        "mouse_sensitivity": "100",
+        "presentation_filter": "linear",
+        "ray_traced_ambient": "1",
+        "reflection_strength": "1",
+        "reflections": "1",
+        "render_width": "3840",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "0"
+      },
+      "picture": "Picture { output: (3840, 2160), drawn: 2560, full_frame: false, dlss: true, upscaling: true, reconstructs: true, dlss_preset: \"K\", multiplier: 1, hudless: false, warp: false, neural: true, neural_scale: 1.0, neural_passes: 1, ambient: true, rays: true, ray_count: 2.0, reflections: true, shadows_high: true, cap: 60 }",
+      "rows": {
+        "allowTearing": "off",
+        "anisotropic_filtering": "on",
+        "aspectRatio": "original",
+        "asyncCompute": "off",
+        "depth_of_field": "off",
+        "display_mode": "borderless",
+        "dlss5": "builtin",
+        "dlssPreset": "K",
+        "dsHaptics": "off",
+        "dsLightbar": "off",
+        "dsTriggerStrength": "off",
+        "dsTriggers": "off",
+        "frame_generation": "off",
+        "frame_generator": "dlss",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frame_warp_reach": "1.9",
+        "gameLanguage": "en-US",
+        "hdr": "off",
+        "motion_blur": "auto",
+        "neural_rendering": "on",
+        "neural_rendering_auto_mask": "default",
+        "neural_rendering_detail": "default",
+        "neural_rendering_local_tone": "default",
+        "neural_rendering_passes": "default",
+        "neural_rendering_preset": "default",
+        "neural_rendering_scale": "default",
+        "neural_rendering_skin_detail": "default",
+        "neural_rendering_strength": "default",
+        "neural_rendering_style": "default",
+        "perf_overlay": "off",
+        "reflex": "on",
+        "resolution": "3840x2160",
+        "upscaler": "dlss",
+        "upscaler_mode": "quality",
+        "upscaler_sharpener": "rcas",
+        "upscaler_sharpening": "off",
+        "useMfgUnlocker": "off",
+        "vsync": "on"
+      },
+      "rules": {
+        "allowTearing": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "aspectRatio": {
+          "blocked": [],
+          "locked": true,
+          "value": "original"
+        },
+        "asyncCompute": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsHaptics": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsLightbar": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggerStrength": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "dsTriggers": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "fg_hudless": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "frame_generator": {
+          "blocked": [],
+          "locked": true,
+          "value": "dlss"
+        },
+        "frame_warp_reach": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "gameLanguage": {
+          "blocked": [],
+          "locked": true,
+          "value": "en-US"
+        },
+        "motion_blur": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "presentation_filter": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "render_width": {
+          "blocked": [],
+          "locked": true,
+          "value": "2560"
+        },
+        "upscaler_sharpener": {
+          "blocked": [],
+          "locked": true,
+          "value": null
+        },
+        "useMfgUnlocker": {
+          "blocked": [],
+          "locked": true,
+          "value": "off"
+        },
+        "vsync": {
+          "blocked": [],
+          "locked": true,
+          "value": "on"
+        }
+      },
+      "sent": {
+        "ambient_occlusion": "1",
+        "anisotropic_filtering": "on",
+        "chromatic_aberration": "on",
+        "depth_of_field": "off",
+        "dlssPreset": "K",
+        "film_grain": "on",
+        "frame_generation": "off",
+        "frame_rate": "60",
+        "frame_warp": "off",
+        "frames_queued": "1",
+        "motion_blur": "off",
+        "neural_rendering": "on",
+        "ray_traced_ambient": "1",
+        "reflections": "1",
+        "reflex": "on",
+        "render_width": "2560",
+        "resolution": "3840x2160",
+        "shadow_quality": "high",
+        "sr_mip_bias": "1",
+        "sr_motion_repair": "0",
+        "upscaler": "dlss",
+        "upscaler_mode": "quality",
+        "upscaler_sharpening": "off"
+      }
+    }
+  },
+  "release": "R03.12-motion-blur-dof"
+}

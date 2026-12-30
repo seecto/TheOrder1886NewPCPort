@@ -19,8 +19,15 @@ namespace Vulkan {
 
 namespace {
 
+// The folder of the provider DLLs: beside the runtime, or ORDER1886_DLL_DIR for an older runtime
+// the launcher keeps apart from the package's shared DLLs.
 std::filesystem::path RuntimeDirectory() {
 #ifdef _WIN32
+    wchar_t shared[MAX_PATH]{};
+    const DWORD named = GetEnvironmentVariableW(L"ORDER1886_DLL_DIR", shared, MAX_PATH);
+    if (named && named < MAX_PATH) {
+        return std::filesystem::path(std::wstring(shared, named));
+    }
     wchar_t path[MAX_PATH]{};
     const DWORD size = GetModuleFileNameW(nullptr, path, MAX_PATH);
     return std::filesystem::path(std::wstring(path, size)).parent_path();
@@ -69,6 +76,33 @@ bool Load(UpscaleProvider& provider) {
     }
     provider.name = provider.api.name ? provider.api.name : provider.key;
     provider.version = provider.api.version ? provider.api.version : "";
+    if (std::string_view(provider.key)=="dlss") {
+        provider.prepare=reinterpret_cast<OrderUpscalePrepare>(
+            reinterpret_cast<void*>(GetProcAddress(module,"order1886_dlss_prepare")));
+        const auto symbol = [module](const char* name) {
+            return reinterpret_cast<void*>(GetProcAddress(module, name));
+        };
+        provider.nr_create = reinterpret_cast<OrderNrCreate>(symbol("order1886_nr_create"));
+        provider.nr_dispatch = reinterpret_cast<OrderNrDispatch>(symbol("order1886_nr_dispatch"));
+        provider.nr_destroy = reinterpret_cast<OrderNrDestroy>(symbol("order1886_nr_destroy"));
+        provider.nr_provider = reinterpret_cast<OrderNrProvider>(symbol("order1886_nr_provider"));
+        provider.fg_create = reinterpret_cast<OrderFgCreate>(symbol("order1886_fg_create"));
+        provider.fg_dispatch = reinterpret_cast<OrderFgDispatch>(symbol("order1886_fg_dispatch"));
+        provider.fg_destroy = reinterpret_cast<OrderFgDestroy>(symbol("order1886_fg_destroy"));
+        provider.warp_create = reinterpret_cast<OrderWarpCreate>(symbol("order1886_warp_create"));
+        provider.warp_dispatch =
+            reinterpret_cast<OrderWarpDispatch>(symbol("order1886_warp_dispatch"));
+        provider.warp_destroy =
+            reinterpret_cast<OrderWarpDestroy>(symbol("order1886_warp_destroy"));
+    } else if (std::string_view(provider.key) == "fsr3") {
+        // AMD FSR 3 frame interpolation, used only with ORDER1886_FG_PROVIDER=fsr.
+        const auto symbol = [module](const char* name) {
+            return reinterpret_cast<void*>(GetProcAddress(module, name));
+        };
+        provider.fg_create = reinterpret_cast<OrderFgCreate>(symbol("order1886_fsr_fg_create"));
+        provider.fg_dispatch = reinterpret_cast<OrderFgDispatch>(symbol("order1886_fsr_fg_dispatch"));
+        provider.fg_destroy = reinterpret_cast<OrderFgDestroy>(symbol("order1886_fsr_fg_destroy"));
+    }
     provider.loaded = true;
     return true;
 #else
@@ -93,6 +127,11 @@ UpscaleProvider* Selected() {
 
 void Check(UpscaleProvider& provider, const Instance& instance) {
     if (!Load(provider)) {
+        return;
+    }
+    if (provider.rejected_by_device) {
+        provider.reason = "the Vulkan device could not be created with its extensions (update or "
+                          "reinstall the graphics driver)";
         return;
     }
     // A provider that was not selected never had its extensions enabled; one that needs none is
@@ -196,6 +235,13 @@ void EnableSelectedProviderDeviceExtensions(VkInstance instance, VkPhysicalDevic
         all = enable(names[i]) && all; // names stay valid: the provider DLL stays loaded
     }
     provider->device_extensions_enabled = all;
+}
+
+void RejectSelectedProviderDeviceExtensions() {
+    if (UpscaleProvider* provider = Selected()) {
+        provider->device_extensions_enabled = false;
+        provider->rejected_by_device = true;
+    }
 }
 
 std::span<const UpscaleProvider> DetectUpscaleProviders(const Instance& instance) {

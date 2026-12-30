@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: Copyright 2026 The Order 1886 port contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 8, local_size_y = 8) in;
+#if SOURCE_MSAA
+layout(binding = 0) uniform texture2DMS source_depth;
+#else
+layout(binding = 0) uniform texture2D source_depth;
+#endif
+layout(binding = 1, std430) writeonly buffer Result { float depth[]; }
+result;
+layout(push_constant) uniform Dimensions { uvec2 size; }
+dims;
+void main() {
+    uvec2 p = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(p, dims.size)))
+        return;
+    // Sample0 matches the existing Order AO depth linearizer. Record the original
+    // sample count in the fixture; this is not all-sample coverage or a depth
+    // resolve.
+    result.depth[p.y * dims.size.x + p.x] = texelFetch(source_depth, ivec2(p), 0).r;
+}

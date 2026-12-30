@@ -23,6 +23,10 @@ func runUI(app *App) error {
 	if err != nil {
 		return err
 	}
+	webview := app.webview
+	if webview == "" {
+		webview = filepath.Join(app.state, "webview")
+	}
 	return wails.Run(&options.App{
 		Title: "The Order: 1886", Width: 1280, Height: 820, MinWidth: 940, MinHeight: 620,
 		BackgroundColour: &options.RGBA{R: 12, G: 14, B: 15, A: 255},
@@ -31,6 +35,6 @@ func runUI(app *App) error {
 		OnShutdown: app.shutdown,
 		// Separate portable installations must not reuse a live WebView profile.
 		Windows: &windows.Options{Theme: windows.SystemDefault,
-			WebviewUserDataPath: filepath.Join(app.state, "webview")},
+			WebviewUserDataPath: webview},
 	})
 }

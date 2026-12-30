@@ -4,6 +4,7 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
@@ -16,5 +17,11 @@ namespace Vulkan {
  * @param device The vulkan device handle
  */
 vk::ShaderModule CompileSPV(std::span<const u32> code, vk::Device device);
+
+class Instance;
+
+// Check the effective module before creating a guest compute shader on the selected device.
+bool ValidateComputeSPV(std::span<const u32> code, const Instance& instance,
+                        std::string_view source, u64 program, u64 variant = 0);
 
 } // namespace Vulkan

@@ -54,5 +54,7 @@ foreach(BPP IN ITEMS 8 16 32 64 96 128)
     add_host_shader(tiling.comp tiling_macro_${BPP}_comp BITS_PER_PIXEL=${BPP} IS_MACRO_TILED=1)
 endforeach()
 
+add_host_shader(tiling.comp hdr_to_tiled_comp BITS_PER_PIXEL=64 IS_MACRO_TILED=1 HDR_TO_TILED=1)
+add_host_shader(tiling.comp tiled_to_hdr_comp BITS_PER_PIXEL=64 IS_MACRO_TILED=1 TILED_TO_HDR=1)
 list(REMOVE_DUPLICATES SHADER_FILES)
 add_custom_target(host_shaders DEPENDS ${SHADER_HEADERS} SOURCES ${SHADER_FILES})

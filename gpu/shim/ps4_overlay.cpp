@@ -25,6 +25,8 @@ extern "C" void runtime_restart(void); // src/probe.c: starts run.py again, ends
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
+#include "ps4_toggles.h"
+#include "order_menu_chord.h"
 #include "video_core/renderdoc.h"
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
@@ -61,6 +63,8 @@ bool initialized = false;
 std::atomic<bool> menu_open{false};
 bool r3_down = false, l2_down = false;
 std::atomic<bool> loading{false};
+std::atomic<u32> preparing_done{0}, preparing_total{0}, preparing_from{0};
+std::chrono::steady_clock::time_point preparing_since;
 std::atomic<u32> loading_done{0}, loading_total{0};
 std::atomic<u32> background_done{0}, background_total{0};
 // A short message in a corner (saved screenshot), shown until notice_until.
@@ -88,6 +92,185 @@ float base_scale = 1.0f;
 std::mutex presentation_mutex;
 Ps4PerfStats::PresentationCounter presentation_counter;
 std::chrono::steady_clock::time_point last_ui_frame{};
+
+float PixelDensity(SDL_WindowID id) {
+    SDL_Window* window = SDL_GetWindowFromID(id);
+    const float density = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
+    return density > 0.0f ? density : 1.0f;
+}
+
+// The launcher's F10 menu: a small library (launcher-tauri/crates/order-menu) draws
+// the launcher's own panel of the settings that change live, applies them and remembers them. Here
+// it is only shown and fed input. ORDER1886_MENU_DLL names it; without that F10 does nothing.
+namespace OrderMenu {
+struct Frame {
+    u32 version, width, height;
+    float x, y;
+};
+int (*IsOpen)() = nullptr;
+int (*Quit)() = nullptr;
+void (*Input)(int, int) = nullptr;
+void (*Mouse)(int, float, float, float) = nullptr;
+const u8* (*Picture)(float, float, Frame*) = nullptr;
+std::atomic<bool> open{false};
+ImTextureData* texture = nullptr;
+u32 shown = 0;
+OrderMenuChord chord;
+int stick = -1; // the direction the left stick holds
+enum Action { Up, Down, Left, Right, Confirm, Back, PreviousTab, NextTab, Reset, Toggle };
+
+void Load() {
+    const char* path = std::getenv("ORDER1886_MENU_DLL");
+    if (!path || !*path) {
+        return;
+    }
+    SDL_SharedObject* library = SDL_LoadObject(path);
+    if (!library) {
+        std::printf("F10 menu: cannot load %s: %s\n", path, SDL_GetError());
+        return;
+    }
+    IsOpen = reinterpret_cast<decltype(IsOpen)>(SDL_LoadFunction(library, "order_menu_open"));
+    Input = reinterpret_cast<decltype(Input)>(SDL_LoadFunction(library, "order_menu_input"));
+    Mouse = reinterpret_cast<decltype(Mouse)>(SDL_LoadFunction(library, "order_menu_mouse"));
+    Picture = reinterpret_cast<decltype(Picture)>(SDL_LoadFunction(library, "order_menu_frame"));
+    // The menu's close-game button; an older library has none.
+    Quit = reinterpret_cast<decltype(Quit)>(SDL_LoadFunction(library, "order_menu_quit"));
+    if (!IsOpen || !Input || !Mouse || !Picture) {
+        Picture = nullptr;
+        std::printf("F10 menu: %s is not the menu library\n", path);
+        return;
+    }
+    std::printf("F10 menu: ready (F10, or View+Menu on the controller)\n");
+}
+
+void Press(int action) {
+    Input(action, 1);
+    Input(action, 0);
+}
+
+int KeyAction(const SDL_KeyboardEvent& key) {
+    switch (key.key) {
+    case SDLK_UP: return Up;
+    case SDLK_DOWN: return Down;
+    case SDLK_LEFT: return Left;
+    case SDLK_RIGHT: return Right;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+    case SDLK_SPACE: return Confirm;
+    case SDLK_ESCAPE:
+    case SDLK_BACKSPACE: return Back;
+    case SDLK_TAB: return key.mod & SDL_KMOD_SHIFT ? PreviousTab : NextTab;
+    case SDLK_Q: return PreviousTab;
+    case SDLK_E: return NextTab;
+    case SDLK_DELETE: return Reset;
+    default: return -1;
+    }
+}
+
+int ButtonAction(u8 button) {
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return Up;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return Down;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return Left;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return Right;
+    case SDL_GAMEPAD_BUTTON_SOUTH: return Confirm;
+    case SDL_GAMEPAD_BUTTON_EAST: return Back;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return PreviousTab;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return NextTab;
+    case SDL_GAMEPAD_BUTTON_WEST: return Reset;
+    default: return -1;
+    }
+}
+
+// True when the event is the menu's: its opening keys, and all input while it is up.
+bool Handle(const SDL_Event& event) {
+    if (!Picture) {
+        return false;
+    }
+    const bool is_open = IsOpen() != 0;
+    bool taken = is_open;
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.key == SDLK_F10) {
+            if (!event.key.repeat) {
+                Press(Toggle);
+            }
+            taken = true;
+        } else if (is_open) {
+            if (event.key.key == SDLK_F9 || event.key.key == SDLK_F12) {
+                return false;
+            }
+            if (const int action = KeyAction(event.key); action >= 0) {
+                Press(action); // Windows repeats a held key itself
+            }
+        }
+        break;
+    case SDL_EVENT_KEY_UP:
+        taken = is_open || event.key.key == SDLK_F10;
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        const u8 button = event.gbutton.button;
+        if (chord.Press(button, down)) {
+            Press(Toggle);
+            taken = true;
+        } else if (is_open) {
+            if (const int action = ButtonAction(button); action >= 0) {
+                Input(action, down);
+            }
+        }
+        break;
+    }
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+        const u8 axis = event.gaxis.axis;
+        if (!is_open || (axis != SDL_GAMEPAD_AXIS_LEFTX && axis != SDL_GAMEPAD_AXIS_LEFTY)) {
+            break;
+        }
+        const bool vertical = axis == SDL_GAMEPAD_AXIS_LEFTY;
+        const int value = event.gaxis.value;
+        const int low = vertical ? Up : Left, high = vertical ? Down : Right;
+        const int wanted = value > 20000 ? high : value < -20000 ? low : -1;
+        if (wanted >= 0 && stick != wanted) {
+            if (stick >= 0) Input(stick, 0);
+            Input(stick = wanted, 1);
+        } else if (wanted < 0 && (stick == low || stick == high) && std::abs(value) < 12000) {
+            Input(stick, 0);
+            stick = -1;
+        }
+        break;
+    }
+    case SDL_EVENT_MOUSE_MOTION:
+        if (is_open) {
+            const float density = PixelDensity(event.motion.windowID);
+            Mouse(0, event.motion.x * density, event.motion.y * density, 0);
+        }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (is_open && event.button.button == SDL_BUTTON_LEFT) {
+            const float density = PixelDensity(event.button.windowID);
+            Mouse(event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? 1 : 2, event.button.x * density,
+                  event.button.y * density, 0);
+        }
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (is_open) {
+            Mouse(3, 0, 0, event.wheel.y);
+        }
+        break;
+    default:
+        return false;
+    }
+    open = IsOpen() != 0;
+    if (Quit && Quit()) { // the same way out as closing the window
+        SDL_Event quit{};
+        quit.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&quit);
+    }
+    return taken;
+}
+} // namespace OrderMenu
 
 bool SettingsMenuEnabled() {
     // Opt-in per launch (ORDER1886_SETTINGS_MENU=1): the menu and the settings it edits
@@ -157,12 +340,6 @@ ImGuiKey KeyFromGamepad(u8 button) {
     case SDL_GAMEPAD_BUTTON_BACK: return ImGuiKey_GamepadBack;
     default: return ImGuiKey_None;
     }
-}
-
-float PixelDensity(SDL_WindowID id) {
-    SDL_Window* window = SDL_GetWindowFromID(id);
-    const float density = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
-    return density > 0.0f ? density : 1.0f;
 }
 
 // Marks the settings dirty when a widget changed them.
@@ -375,7 +552,55 @@ void ChoiceBox() {
     ImGui::End();
 }
 
+void PreparingScreen() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 size = viewport->WorkSize;
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + size.x * 0.5f, viewport->WorkPos.y + size.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(size.x * 0.56f, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::Begin("##preparing", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    const u32 done = preparing_done, total = std::max(preparing_total.load(), 1u);
+    const auto line = [](float scale, const ImVec4& colour, const char* text) {
+        ImGui::SetWindowFontScale(scale);
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(text).x) * 0.5f);
+        ImGui::TextColored(colour, "%s", text);
+        ImGui::SetWindowFontScale(1.0f);
+    };
+    const ImVec4 white{0.96f, 0.94f, 0.90f, 1.0f}, gold{0.80f, 0.64f, 0.34f, 1.0f},
+        grey{0.62f, 0.60f, 0.57f, 1.0f};
+    line(2.6f, gold, "THE ORDER: 1886");
+    line(1.5f, white, "Preparing shaders");
+    ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+    char percent[16];
+    std::snprintf(percent, sizeof(percent), "%u%%", u32(u64(done) * 100 / total));
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.95f, 0.45f, 0.09f, 1.0f));
+    ImGui::ProgressBar(float(done) / float(total), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 1.6f), percent);
+    ImGui::PopStyleColor();
+    char status[96];
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - preparing_since).count();
+    // Shaders finished since this screen opened; a resumed build starts part of the way.
+    const u32 from = preparing_from, made = done > from ? done - from : 0;
+    if (made && seconds >= 5.0 && done < total) {
+        const u32 left = u32(seconds / made * (total - done) / 60.0) + 1;
+        std::snprintf(status, sizeof(status), "Shader %u of %u    -    about %u minute%s left", done,
+                      total, left, left == 1 ? "" : "s");
+    } else {
+        std::snprintf(status, sizeof(status), "Shader %u of %u", done, total);
+    }
+    line(1.1f, white, status);
+    ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+    line(1.0f, grey, "Needed once after installing or updating. The game starts by itself when this is done.");
+    ImGui::End();
+}
+
 void LoadingScreen() {
+    if (preparing_total) {
+        PreparingScreen();
+        return;
+    }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
                                    viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
@@ -489,6 +714,41 @@ void ShowNotice(const std::string& text, int milliseconds) {
     notice_until.store(NowMs() + milliseconds, std::memory_order_relaxed);
 }
 
+// imgui_mutex held, between NewFrame and Render: the menu's picture over everything.
+static void DrawOrderMenu(vk::Extent2D extent) {
+    OrderMenu::Frame frame{};
+    const u8* pixels = OrderMenu::Picture(float(extent.width), float(extent.height), &frame);
+    OrderMenu::open = pixels != nullptr;
+    if (!pixels || !frame.width || !frame.height) {
+        return;
+    }
+    ImTextureData*& tex = OrderMenu::texture;
+    if (tex && (tex->Width != int(frame.width) || tex->Height != int(frame.height))) {
+        tex->WantDestroyNextFrame = true;
+        choice_retired.push_back(tex);
+        choice_retiring = true;
+        tex = nullptr;
+    }
+    const size_t bytes = size_t(frame.width) * frame.height * 4;
+    if (!tex) {
+        tex = IM_NEW(ImTextureData)();
+        tex->Create(ImTextureFormat_RGBA32, int(frame.width), int(frame.height));
+        std::memcpy(tex->GetPixels(), pixels, bytes);
+        ImGui::RegisterUserTexture(tex);
+        OrderMenu::shown = frame.version;
+    } else if (OrderMenu::shown != frame.version && tex->Status == ImTextureStatus_OK) {
+        std::memcpy(tex->GetPixels(), pixels, bytes);
+        tex->UpdateRect = {0, 0, u16(frame.width), u16(frame.height)};
+        tex->Updates.resize(0);
+        tex->Updates.push_back(tex->UpdateRect);
+        tex->SetStatus(ImTextureStatus_WantUpdates);
+        OrderMenu::shown = frame.version;
+    }
+    const ImVec2 at(frame.x, frame.y);
+    ImGui::GetForegroundDrawList()->AddImage(
+        tex->GetTexRef(), at, ImVec2(at.x + float(frame.width), at.y + float(frame.height)));
+}
+
 void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) {
     std::scoped_lock lock{imgui_mutex};
     if (initialized) {
@@ -534,7 +794,8 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     // Font atlas plus the save list pictures (up to 33, and a closed list's until freed).
     info.DescriptorPoolSize = 128;
     info.MinImageCount = std::max(image_count, 2u);
-    info.ImageCount = std::max(image_count, 2u);
+    // Its vertex buffers rotate over this many; the swapchain can grow to six later.
+    info.ImageCount = std::max(image_count, 6u);
     info.UseDynamicRendering = true;
     info.PipelineInfoMain.PipelineRenderingCreateInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR,
@@ -546,6 +807,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
         ImGui::DestroyContext();
         return;
     }
+    OrderMenu::Load();
     overlay_instance = &instance;
     initialized = true;
     std::printf("Overlay: %s\n", SettingsMenuEnabled()
@@ -645,6 +907,9 @@ bool HandleEvent(const SDL_Event& event) {
     }
     if (choice_active && !menu_open) {
         return HandleChoiceEvent(event);
+    }
+    if (!menu_open && OrderMenu::Handle(event)) {
+        return true;
     }
     ImGuiIO& io = ImGui::GetIO();
     const bool is_open = menu_open;
@@ -778,8 +1043,20 @@ void ConfirmRestart() {
 }
 
 void SetBackgroundLoading(u32 done, u32 total) {
-    background_done = done;
-    background_total = total;
+    // The warm-up can outlive its last pipeline; nothing is left to report then.
+    const bool pending = done < total;
+    background_done = pending ? done : 0;
+    background_total = pending ? total : 0;
+}
+
+void SetPreparing(u32 done, u32 total) {
+    if (total && !preparing_total) {
+        preparing_since = std::chrono::steady_clock::now();
+        preparing_from = done;
+    }
+    preparing_done = done;
+    preparing_total = total;
+    loading = total != 0;
 }
 
 void SetLoading(bool active, u32 done, u32 total) {
@@ -790,12 +1067,12 @@ void SetLoading(bool active, u32 done, u32 total) {
 
 bool Visible() {
     const auto& s = Ps4Settings::Get();
-    return initialized && (loading || background_total || menu_open || text_entry_active || choice_active ||
+    return initialized && (OrderMenu::open || loading || background_total || menu_open || text_entry_active || choice_active ||
                            choice_retiring || s.show_fps || NoticeActive());
 }
 
 bool CapturesInput() {
-    return menu_open || text_entry_active || choice_active;
+    return menu_open || text_entry_active || choice_active || OrderMenu::open;
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -866,6 +1143,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
     if (choice_active && !menu_open) {
         ChoiceBox();
+    }
+    if (OrderMenu::Picture && OrderMenu::open) {
+        DrawOrderMenu(extent);
     }
     ImGui::Render();
 

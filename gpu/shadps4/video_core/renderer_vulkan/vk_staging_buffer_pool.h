@@ -5,6 +5,7 @@
 
 #include <array>
 #include <memory>
+#include <source_location>
 #include <vector>
 
 #include "common/types.h"
@@ -41,7 +42,8 @@ public:
 
     /// Requests size bytes of memory of the given type.
     [[nodiscard]] StagingBufferRef Request(u64 size, VideoCore::MemoryType type, u64 alignment = 0,
-                                           bool deferred = false);
+                                           bool deferred = false,
+                                           std::source_location caller = std::source_location::current());
 
     /// Releases a deferred allocation. It becomes reusable once the current tick completes.
     void FreeDeferred(const StagingBufferRef& ref);
@@ -83,8 +85,10 @@ private:
 
     std::array<Ring, NUM_TYPES> rings;
     u64 keep_blocks = 0; ///< ring blocks never trimmed
+    u64 device_keep_blocks = 0; ///< the same for the device-local ring, fewer on a smaller card
     std::array<std::vector<LargeBuffer>, NUM_TYPES> large_caches;
     u64 frame = 0;
+    bool trace_allocations = false;
 };
 
 } // namespace Vulkan

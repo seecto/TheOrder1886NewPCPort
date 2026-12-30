@@ -4,6 +4,8 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <mutex>
@@ -31,6 +33,19 @@ public:
         items.push_back(std::move(item));
     }
 
+    // Only the background reader may wait. The owner always takes without
+    // waiting. Shutdown can close the admission gate without touching this
+    // inbox, so recheck the stop predicate even if the consumer disappears.
+    template <typename Stop>
+    bool WaitForSpace(std::size_t limit, Stop stop) {
+        std::unique_lock lock{mutex};
+        while (items.size() >= limit) {
+            if (stop()) return false;
+            space.wait_for(lock, std::chrono::milliseconds(2));
+        }
+        return !stop();
+    }
+
     /// At most `max` items, oldest first.
     std::vector<T> Take(std::size_t max) {
         std::scoped_lock lock{mutex};
@@ -41,7 +56,19 @@ public:
             out.push_back(std::move(items.front()));
             items.pop_front();
         }
+        if (count) space.notify_one();
         return out;
+    }
+
+    // Only drain after producers have stopped. Publication stays on the owner
+    // thread, outside the inbox lock and inside its existing admission.
+    template <typename Publish>
+    void ConsumeReady(Publish publish, bool drain) {
+        do {
+            auto batch = Take(64);
+            for (auto& item : batch) publish(item);
+            if (batch.size() < 64) break;
+        } while (drain);
     }
 
     bool Empty() {
@@ -51,6 +78,7 @@ public:
 
 private:
     std::mutex mutex;
+    std::condition_variable space;
     std::deque<T> items;
 };
 

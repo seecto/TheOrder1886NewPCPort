@@ -104,7 +104,11 @@ void GpuProfiler::Print() {
     }
     std::printf("GPU profile: %.2f ms/frame over %llu frames, %zu labels\n", sum / frames,
                 static_cast<unsigned long long>(frames), sorted.size());
-    for (size_t i = 0; i < std::min<size_t>(sorted.size(), 30); ++i) {
+    static const size_t lines = [] {
+        const char* env = std::getenv("ORDER1886_GPU_PROFILE_LINES");
+        return env ? std::strtoul(env, nullptr, 10) : 30ul;
+    }();
+    for (size_t i = 0; i < std::min(sorted.size(), lines); ++i) {
         const auto& [key, total] = sorted[i];
         std::printf("  %6.3f ms/frame %5.1f/frame  %s\n", total.ms / frames,
                     double(total.segments) / frames, described[key].c_str());

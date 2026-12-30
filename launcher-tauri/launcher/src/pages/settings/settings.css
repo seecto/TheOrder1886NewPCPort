@@ -1,0 +1,17 @@
+.settings-tools [hidden] { display: none; }
+.sync-pill.is-error {
+  width: auto;
+  max-width: 100%;
+  color: var(--danger);
+  overflow: visible;
+}
+.sync-pill.is-error .link-btn { color: var(--fg); text-decoration: underline; }
+.settings-tools .sync-pill:not(.is-flash, .is-busy, .is-error) { display: none; }
+.settings-group .setting-info { overflow-wrap: anywhere; }
+.settings-group .setting-label-row { gap: 5px; }
+.settings-group mark { background: var(--accent-soft); color: var(--accent); }
+#settings-content #row-resolution .setting-desc {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 12px;
+}

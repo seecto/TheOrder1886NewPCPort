@@ -1,0 +1,48 @@
+# Builds the portable package and attaches it to a release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to create, for example v0.4.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Long paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Toolchain
+        working-directory: repo
+        shell: powershell
+        run: .\tools\setup-toolchain.ps1
+      - name: Build
+        working-directory: repo
+        shell: powershell
+        run: .\tools\build.ps1
+      - name: Zip
+        shell: powershell
+        run: |
+          7z a -tzip -mx=7 TheOrder1886-Portable.zip .\local\dist\TheOrder1886-Portable
+          if ($LASTEXITCODE) { throw 'Zip failed.' }
+      - name: Publish release
+        working-directory: repo
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release create $env:TAG ..\TheOrder1886-Portable.zip --target $env:GITHUB_SHA --title "The Order: 1886 PC $env:TAG" `
+            --notes "Extract, add your own game in TheOrder1886PKG\CUSA00076, start The Order 1886.exe. No game files are included. See the README for the steps. Source: this release tag, GPL-3.0-or-later. NVIDIA files are under NVIDIA's licence."
+          if ($LASTEXITCODE) { throw 'Release failed.' }

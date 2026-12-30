@@ -7,9 +7,15 @@
 #include "common/types.h"
 
 #include <cstddef>
+#include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace Serialization {
+
+struct DecodeError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 template <typename T>
 concept Container = requires(T t) {
@@ -36,6 +42,9 @@ struct Archive {
     [[nodiscard]] size_t SizeBytes() const {
         return container.size();
     }
+
+    [[nodiscard]] size_t Remaining() const { return container.size() - offset; }
+    [[nodiscard]] std::span<const u8> View() const { return container; }
 
     u8* CurrPtr() {
         return container.data() + offset;
@@ -105,6 +114,7 @@ struct Writer {
 struct Reader {
     template <typename T>
     void Read(T* ptr, size_t size) {
+        if (size > ar.Remaining()) throw DecodeError{"truncated shader cache"};
         ASSERT_MSG(ar.offset + size <= ar.container.size(),
                    "Invalid or corrupted deserialization container/shader cache");
         std::memcpy(reinterpret_cast<void*>(ptr), ar.CurrPtr(), size);
@@ -121,6 +131,10 @@ struct Reader {
     void Read(auto& v) {
         size_t num_elements{};
         Read(num_elements);
+        if (num_elements > ar.Remaining()) throw DecodeError{"invalid cache vector size"};
+        if constexpr (requires { v.max_size(); }) {
+            if (num_elements > v.max_size()) throw DecodeError{"cache vector exceeds capacity"};
+        }
         for (int i = 0; i < num_elements; ++i) {
             v.emplace_back();
             Read(v.back());
@@ -130,6 +144,7 @@ struct Reader {
     void Read(std::string& s) {
         size_t length{};
         Read(length);
+        if (length > ar.Remaining()) throw DecodeError{"invalid cache string size"};
         s.resize(length);
         Read(s.data(), length);
     }

@@ -129,7 +129,9 @@ public:
     bool Pending() const { return future.valid(); }
     bool Failed() const { return failed; }
     const std::string& Error() const { return error; }
-    void Wait() const {
+    void Wait(bool* pending = nullptr) const {
+        if (pending) *pending = future.valid() &&
+            future.wait_for(std::chrono::seconds{0}) != std::future_status::ready;
         if (future.valid()) {
             future.wait();
         }

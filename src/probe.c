@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "cpu_check.h"
 #include "isa_rewrite.h"
+#include "order_motion_blur.h"
 #include "gpu/ps4gpu.h"
 #if !defined(__x86_64__) || !defined(__GNUC__)
 #error This prototype requires x86-64 GCC or Clang (including MinGW).
@@ -164,6 +165,20 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info) {
         describe_address(where,sizeof(where),frame[1]);
         fprintf(stderr,"  #%d %s\n",depth,where);
         rbp=frame[0];
+    }
+    /* Host libraries keep no frame pointers, so a wild call through one leaves no chain above.
+     * Every stack word that points into a module is a possible return address. */
+    uintptr_t words[96];
+    SIZE_T got=0;
+    if (ReadProcessMemory(GetCurrentProcess(),(void *)(uintptr_t)c->Rsp,words,sizeof(words),&got)) {
+        for (size_t i=0,shown=0; i<got/sizeof(words[0]) && shown<16; ++i) {
+            HMODULE module=NULL;
+            int in_image=image && words[i]-(uintptr_t)image<0x20000000;
+            if (!in_image && !(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)words[i],&module) && module)) continue;
+            describe_address(where,sizeof(where),words[i]);
+            fprintf(stderr,"  stack+%zu %s\n",i*sizeof(words[0]),where);
+            ++shown;
+        }
     }
     if (isa_table) isa_rewrite_report(isa_table,stderr);
     write_fault_dump(info);
@@ -359,6 +374,7 @@ static int mapped(Segment *segments, uint64_t count, uint64_t address, uint64_t 
             address - segments[i].address <= segments[i].size - bytes) return 1;
     return 0;
 }
+#include "order_mash_trace.h"
 static void apply_patches(const char *path, Segment *segments, uint64_t ns, const Reloc *relocs, uint64_t nr) {
     FILE *f=fopen(path,"rb");
     char magic[8];
@@ -439,7 +455,7 @@ static int cpu_supported(char *missing, size_t size) {
     const CpuFeatureWords words = cpu_feature_words();
     if (cpu_missing_fatal(words, missing, size)) {
         printf("STOP: this CPU lacks instruction sets the game's code uses: %s "
-               "(Intel Sandy Bridge 2011 or newer, or AMD FX or newer, is needed)\n", missing);
+               "(an Intel Haswell 2013 or newer, or an AMD Ryzen, processor is needed)\n", missing);
         return 0;
     }
     cpu_missing_sets = cpu_missing_rewritable(words, missing, size);
@@ -492,6 +508,8 @@ int main(int argc, char **argv) {
     unsigned timeout_seconds = 10;
     const char *app0=NULL, *user_dir=NULL, *patch_file=NULL, *isa_file=NULL;
     const char *mounts[8]; int mount_count=0;
+    /* Development scene experiments only; normal launches retain argc=1. */
+    const char *guest_args[64]; int guest_arg_count=0;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--cpu-only")) cpu_only = 1;
         else if (!strcmp(argv[i], "--strict-imports")) strict_imports = 1;
@@ -500,6 +518,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--user") && i+1<argc) user_dir=argv[++i];
         else if (!strcmp(argv[i], "--patches") && i+1<argc) patch_file=argv[++i];
         else if (!strcmp(argv[i], "--isa-rewrite") && i+1<argc) isa_file=argv[++i];
+        else if (!strcmp(argv[i], "--guest-arg") && i+1<argc) {
+            const char *enabled=getenv("ORDER1886_DEV_SCENE_ACCESS");
+            if (!enabled || strcmp(enabled,"1") || guest_arg_count==64 || strlen(argv[i+1])>255) {
+                fprintf(stderr,"--guest-arg requires ORDER1886_DEV_SCENE_ACCESS=1, at most 64 arguments of 255 bytes\n");
+                return 1;
+            }
+            guest_args[guest_arg_count++]=argv[++i];
+        }
         else if (!strcmp(argv[i], "--mount") && i+1<argc) {
             /* guest=host; the guest part never has '=', so the first one splits */
             const char *spec=argv[++i], *eq=strchr(spec,'=');
@@ -523,7 +549,8 @@ int main(int argc, char **argv) {
         return 20;
     }
     if (cpu_missing_sets && !isa_file) {
-        printf("STOP: this CPU lacks %s and no rewrite table matches the image\n", missing);
+        printf("STOP: this CPU lacks %s and no rewrite table matches the image (the launcher passes none, "
+               "so an Intel Haswell 2013 or newer, or an AMD Ryzen, processor is needed)\n", missing);
         return 20;
     }
     if (app0) {
@@ -546,7 +573,7 @@ int main(int argc, char **argv) {
         char trophy_title[16]="";
         runtime_sfo_value(sfo,"TITLE_ID",trophy_title,sizeof(trophy_title),NULL);
         /* Trophy identity is the Order title/profile, never INSTALL_DIR_SAVEDATA. */
-        runtime_trophy_configure(runtime_file_user_dir(),trophy_title);
+        runtime_trophy_configure(runtime_file_save_dir(),trophy_title);
     }
     ps4gpu_register_kernel();
 #ifdef _WIN32
@@ -677,7 +704,14 @@ int main(int argc, char **argv) {
     if (!isa_table && cpu_missing_sets) { printf("STOP: this CPU lacks %s and no rewrite table matches the image\n", missing); return 20; }
     /* The stubs follow the image in the same low mapping (rel32 jmps reach them). */
     size_t stub_area = isa_table ? round_page(isa_stub_area_size(isa_table)) : 0;
-    image = allocate(round_page(size) + stub_area);
+    const char *blur = getenv("ORDER1886_MOTION_BLUR");
+    const int scale_blur = blur && *blur && !cpu_only && !check_imports;
+    const size_t scale_offset = round_page(size) + stub_area;
+    image = allocate(scale_offset + (scale_blur ? page_size : 0));
+    float *blur_scale = scale_blur ? (float *)(image + scale_offset) : NULL;
+    if (scale_blur && (!order_blur_scale(blur, blur_scale) || isa_table ||
+                       getenv("ORDER1886_DLSS_OUTPUT")))
+        fail("Motion blur scaling requires a supported mode, native AVX and no DLSS output chain");
     unsigned char *stubs = image + round_page(size);
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
@@ -698,8 +732,11 @@ int main(int argc, char **argv) {
         uint64_t sdk=0;
         if (procparam) memcpy(&sdk,image+procparam+16,8); /* procparam: size, magic, count, sdk_version */
         const char *gpu_user_dir=getenv("ORDER1886_GPU_USER_DIR");
-        Ps4GpuConfig gpu={title,serial,gpu_user_dir && *gpu_user_dir ? gpu_user_dir : (user_dir ? user_dir : "user"),(uint32_t)sdk,attributes,1920,1080};
+        if (scale_blur && !runtime_order_title(serial)) fail("Motion blur needs a known Order edition");
+        Ps4GpuConfig gpu={title,serial,gpu_user_dir && *gpu_user_dir ? gpu_user_dir : (user_dir ? user_dir : "user"),(uint32_t)sdk,attributes,1920,1080,runtime_pad_pump,
+                          scale_blur && !strcmp(blur,"auto") ? blur_scale : NULL};
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
+        if (order_profile) ps4gpu_configure_recipe_image(image,size);
         if (ps4gpu_init(&gpu)) fail("GPU initialization failed");
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,ps4gpu_symbol_count());
     }
@@ -750,7 +787,17 @@ int main(int argc, char **argv) {
         _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
-    if (order_profile) printf("The Order profile: original executable, no game-specific injection hooks\n");
+#ifdef _WIN32
+    if (order_profile && !cpu_only) mash_trace_install(image, size);
+#endif
+    if (scale_blur) {
+        if (!order_scale_blur(image, size, scale_offset)) {
+            fprintf(stderr, "STOP: Motion blur constant copy or lens signature mismatch\n");
+            fflush(NULL);
+            _exit(20); /* The GPU threads are running. */
+        }
+        printf("Motion blur: experimental %s, scaling post constants in memory\n", blur);
+    } else if (order_profile) printf("The Order profile: original executable, no game-specific injection hooks\n");
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
 #endif
@@ -800,7 +847,11 @@ int main(int argc, char **argv) {
     }
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
     entered_game=1;
-    struct { uint64_t argc; const char *argv[2]; } params = {1, {"/app0/eboot.bin", NULL}};
+    struct { uint64_t argc; const char *argv[66]; } params = {1, {"/app0/eboot.bin", NULL}};
+    for (int i=0;i<guest_arg_count;++i) params.argv[params.argc++]=guest_args[i];
+    params.argv[params.argc]=NULL;
+    if (guest_arg_count) runtime_set_guest_args((int)params.argc,params.argv);
+    if (guest_arg_count) printf("Development scene access: forwarding %d arguments to original game\n",guest_arg_count);
 #ifdef _WIN32
     typedef void (ABI *Entry)(void *, void (ABI *)(void));
     ((Entry)(image + entry))(&params, guest_exit);

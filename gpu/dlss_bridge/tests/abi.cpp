@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     Check(module != nullptr, "cannot load DLL");
     auto get_api = reinterpret_cast<OrderUpscaleGetApi>(GetProcAddress(module, "order1886_dlss_get_api"));
     Check(get_api != nullptr, "missing stable C export");
+    Check(GetProcAddress(module,"order1886_dlss_prepare")!=nullptr,"missing optional create-only export");
     OrderUpscaleProviderApi api{};
     Check(get_api(ORDER1886_UPSCALE_ABI, nullptr) == ORDER_UPSCALE_INVALID_ARGUMENT, "null API accepted");
     std::memset(&api, 0xff, sizeof(api));

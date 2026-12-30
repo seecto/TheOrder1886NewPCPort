@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/order_frame_stalls.h"
 #include <filesystem>
+#include <cstdlib>
 #include <xxhash.h>
 #include "video_core/amdgpu/liverpool.h"
 
@@ -14,14 +16,17 @@
 #include "core/emulator_settings.h"
 #include "core/memory.h"
 #include "video_core/buffer_cache/buffer_cache.h"
+#include "video_core/order_memory_policy.h"
 #include "video_core/page_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_wait_diagnostics.h"
 #include "video_core/texture_cache/aliasing.h"
+#include "video_core/texture_cache/hdr_transfer_trace.h"
 #include "video_core/texture_cache/image_rejection.h"
 #include "video_core/texture_cache/host_compatibility.h"
+#include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "video_core/texture_cache/texture_cache.h"
 #include "video_core/texture_cache/tile_manager.h"
 
@@ -38,6 +43,8 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
       tile_manager{instance, scheduler, runtime, buffer_cache.GetStreamBuffer()},
       readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
 
+    const char* trace_path = std::getenv("ORDER1886_STAGE_TRACE");
+    trace_large_writes = trace_path && *trace_path;
     std::printf("GPU: deferred image readback %s (64 copies, 64 MiB pending limit)\n",
                 deferred_readbacks ? "enabled" : "disabled");
 
@@ -54,26 +61,11 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
         return;
     }
 
-    const s64 device_local_memory = static_cast<s64>(instance.GetTotalMemoryBudget());
-    const s64 min_spacing_expected = device_local_memory - 1_GB;
-    const s64 min_spacing_critical = device_local_memory - 512_MB;
-    const s64 mem_threshold = std::min<s64>(device_local_memory, TARGET_GC_THRESHOLD);
-    const s64 min_vacancy_expected = (6 * mem_threshold) / 10;
-    const s64 min_vacancy_critical = (2 * mem_threshold) / 10;
-    // Taken from upstream shadPS4: the floor has to follow the device. With the fixed defaults a
-    // sub-6 GB budget got a critical threshold above the whole budget, so the critical pass could
-    // never fire and the pressure pass started later than the driver allows.
-    const s64 min_pressure_floor =
-        std::clamp<s64>(device_local_memory / 4, 256_MB, DEFAULT_PRESSURE_GC_MEMORY);
-    const s64 min_critical_floor =
-        std::clamp<s64>(device_local_memory / 2, 512_MB, DEFAULT_CRITICAL_GC_MEMORY);
-    pressure_gc_memory = static_cast<u64>(
-        std::max<s64>(std::min(device_local_memory - min_vacancy_expected, min_spacing_expected),
-                      min_pressure_floor));
-    critical_gc_memory = static_cast<u64>(
-        std::max<s64>(std::min(device_local_memory - min_vacancy_critical, min_spacing_critical),
-                      min_critical_floor));
-    trigger_gc_memory = static_cast<u64>((device_local_memory - mem_threshold) / 2);
+    const auto thresholds = VideoCore::MemoryPolicy::StartThresholds(
+        static_cast<s64>(instance.GetTotalMemoryBudget()));
+    trigger_gc_memory = thresholds.trigger;
+    pressure_gc_memory = thresholds.pressure;
+    critical_gc_memory = thresholds.critical;
 }
 
 TextureCache::~TextureCache() {
@@ -124,6 +116,7 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
                 }
             }
         }
+        OrderStalls::Scope stall_timer{OrderStalls::Readback};
         Ps4Stats::Timer readback_timer{Ps4Stats::t_readback_wait};
         if (const u64 tick = pending_readbacks.RequiredTick(address, size)) {
             ++readbacks_waited;
@@ -274,6 +267,7 @@ std::optional<TextureCache::PendingDownload> TextureCache::RecordImageDownload(I
         .imageOffset = {0, 0, 0},
         .imageExtent = {image.info.size.width, image.info.size.height, image.info.size.depth},
     };
+    HdrTransferTrace::Target("download-readback", scheduler.CurrentTick(), image, download_size);
     runtime.DownloadImage(&image, download.buffer, std::span{&image_download, 1});
     return PendingDownload{image.info.guest_address, download_size, download};
 }
@@ -305,6 +299,7 @@ void TextureCache::DownloadImageMemory(ImageId image_id, bool sync) {
         .imageOffset = {0, 0, 0},
         .imageExtent = {image.info.size.width, image.info.size.height, image.info.size.depth},
     };
+    HdrTransferTrace::Target("download-evict", scheduler.CurrentTick(), image, download_size);
     runtime.DownloadImage(&image, download.buffer, std::span{&image_download, 1});
     if (sync) {
         scheduler.Finish();
@@ -338,6 +333,7 @@ void TextureCache::DiagDumpImage(ImageId image_id, const char* tag) {
         .imageOffset = {0, 0, 0},
         .imageExtent = {image.info.size.width, image.info.size.height, 1},
     };
+    HdrTransferTrace::Target("download-dump", scheduler.CurrentTick(), image);
     runtime.DownloadImage(&image, download.buffer, std::span{&copy, 1});
     scheduler.Finish();
     download.Invalidate();
@@ -502,7 +498,7 @@ void TextureCache::MarkAsMaybeDirty(ImageId image_id, Image& image) {
     UntrackImage(image_id);
 }
 
-void TextureCache::InvalidateMemory(VAddr addr, size_t size) {
+void TextureCache::InvalidateMemory(VAddr addr, size_t size, bool gpu_caller) {
     surface_metas.Write(addr, size);
     std::scoped_lock lock{mutex};
     const auto pages_start = PageManager::GetPageAddr(addr);
@@ -511,6 +507,16 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size) {
         const auto image_begin = image.info.guest_address;
         const auto image_end = image.info.guest_address + image.info.guest_size;
         if (image.Overlaps(addr, size)) {
+            if (trace_large_writes && image.info.guest_size >= (128ull << 20)) {
+                auto& w = large_writes[image.image_uid % large_writes.size()];
+                if (w.uid != image.image_uid) w = {image.image_uid};
+                if (!w.count) {
+                    w.offset = addr < image_begin ? 0 : addr - image_begin;
+                    w.length = size;
+                }
+                ++w.count;
+                w.gpu += gpu_caller;
+            }
             // Modified region overlaps image, so the image was definitely accessed by this fault.
             // Untrack the image, so that the range is unprotected and the guest can write freely.
             InvalidateAlias(image);
@@ -577,6 +583,7 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size) {
         // Ensure image is reuploaded when accessed again.
         InvalidateAlias(image);
         image.flags |= ImageFlagBits::GpuDirty;
+        HdrTransferTrace::Target("gpu-dirty", scheduler.CurrentTick(), image, max_size);
     });
 }
 
@@ -1238,12 +1245,114 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
     return image.FindView(desc.view_info, false);
 }
 
+namespace {
+// The old upload byte counter counts the whole dirty image, including mips
+// skipped by the hash test. Split that budget without touching any pixels.
+// One bounded table per recording thread, flushed only in diagnostic traces.
+struct RefreshSample {
+    using Tick = OrderStalls::Tick;
+    enum Phase : unsigned { Readback, Check, Obtain, Transfer, Count };
+    struct Entry {
+        u32 width{}, height{}, flags{};
+        u64 size{}, calls{}, hashed{}, unchanged{}, empty{}, direct{}, elapsed{}, maximum{};
+        std::array<Tick, Count> times{};
+    };
+    struct Table {
+        Tick start{};
+        unsigned count{};
+        std::array<Entry, 128> slots{};
+        Entry overflow{};
+        void Report(Tick now) {
+            auto print = [now](const Entry& e) {
+                if (!e.calls || (e.elapsed < 1'000'000 && e.calls * e.size < 200'000'000)) return;
+                std::printf("Refresh sample: steady_ns=%llu size=%ux%u flags=%u bytes=%llu calls=%llu "
+                            "hashed=%llu unchanged=%llu empty=%llu direct=%llu total_ns=%llu "
+                            "max_ns=%llu phase_ns=%llu,%llu,%llu,%llu\n",
+                            (unsigned long long)now, e.width, e.height, e.flags,
+                            (unsigned long long)e.size, (unsigned long long)e.calls,
+                            (unsigned long long)e.hashed, (unsigned long long)e.unchanged,
+                            (unsigned long long)e.empty, (unsigned long long)e.direct,
+                            (unsigned long long)e.elapsed, (unsigned long long)e.maximum,
+                            (unsigned long long)e.times[0], (unsigned long long)e.times[1],
+                            (unsigned long long)e.times[2], (unsigned long long)e.times[3]);
+            };
+            for (unsigned i = 0; i < count; ++i) print(slots[i]);
+            print(overflow);
+            count = 0;
+            overflow = {};
+            start = now;
+        }
+    };
+    Entry* slot{};
+    Tick begin{}, last{};
+    Phase phase{Readback};
+    explicit RefreshSample(const Image& image) {
+        static const bool enabled = [] {
+            const auto* path = std::getenv("ORDER1886_STAGE_TRACE");
+            return path && *path;
+        }();
+        if (!enabled) return;
+        static thread_local Table table;
+        const auto now = OrderStalls::Now();
+        if (!table.start) table.start = now;
+        if (now - table.start >= 5'000'000'000ull) table.Report(now);
+        const auto& i = image.info;
+        const u32 flags = static_cast<u32>(image.flags);
+        for (unsigned n = 0; n < table.count; ++n) {
+            auto& e = table.slots[n];
+            if (e.width == i.size.width && e.height == i.size.height &&
+                e.flags == flags && e.size == i.guest_size) {
+                slot = &e;
+                break;
+            }
+        }
+        if (!slot && table.count < table.slots.size()) {
+            slot = &table.slots[table.count++];
+            *slot = {i.size.width, i.size.height, flags, i.guest_size};
+        }
+        if (!slot) slot = &table.overflow;
+        ++slot->calls;
+        begin = last = OrderStalls::Now();
+    }
+    void Next(Phase next) {
+        if (!slot) return;
+        const auto now = OrderStalls::Now();
+        slot->times[phase] += now - last;
+        last = now;
+        phase = next;
+    }
+    ~RefreshSample() {
+        if (!slot) return;
+        Next(Count);
+        slot->elapsed += last - begin;
+        slot->maximum = std::max<Tick>(slot->maximum, last - begin);
+    }
+};
+} // namespace
+
 void TextureCache::RefreshImage(Image& image) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.guest_samples > 1) {
         return;
     }
+    if (trace_large_writes && image.info.guest_size >= (128ull << 20)) {
+        auto& w = large_writes[image.image_uid % large_writes.size()];
+        if (w.uid == image.image_uid && w.count) {
+            if (++w.reports <= 12 || w.reports % 128 == 0) {
+                std::printf("Large dirty: uid=%llu extent=%ux%ux%u addr=%llx offset=%llu "
+                            "length=%llu count=%llu assume_locks=%llu reports=%llu flags=%u\n",
+                            (unsigned long long)w.uid, image.info.size.width, image.info.size.height,
+                            unsigned(image.info.resources.layers), (unsigned long long)image.info.guest_address,
+                            (unsigned long long)w.offset, (unsigned long long)w.length,
+                            (unsigned long long)w.count, (unsigned long long)w.gpu,
+                            (unsigned long long)w.reports, unsigned(image.flags));
+            }
+            w.count = w.gpu = 0;
+        }
+    }
+    RefreshSample timing{image};
     ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
                      ReadbackSource::ImageRefresh);
+    timing.Next(RefreshSample::Check);
     Ps4Stats::Timer timer{Ps4Stats::t_refresh};
 
     RENDERER_TRACE;
@@ -1287,7 +1396,9 @@ void TextureCache::RefreshImage(Image& image) {
         if (is_gpu_modified && !is_gpu_dirty) {
             const u8* addr = std::bit_cast<u8*>(image.info.guest_address);
             const u64 hash = XXH3_64bits(addr + mip_offset, mip_size);
+            if (timing.slot) timing.slot->hashed += mip_size;
             if (image.mip_hashes[m] == hash) {
+                if (timing.slot) timing.slot->unchanged += mip_size;
                 continue;
             }
             image.mip_hashes[m] = hash;
@@ -1311,19 +1422,43 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     if (image_copies.empty()) {
+        if (timing.slot) ++timing.slot->empty;
         image.flags &= ~ImageFlagBits::Dirty;
         return;
     }
 
     scheduler.EndRendering();
 
+    timing.Next(RefreshSample::Obtain);
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
+    timing.Next(RefreshSample::Transfer);
+    if ((image.flags & ImageFlagBits::Dirty) == ImageFlagBits::GpuDirty &&
+        tile_manager.TryDirectHdr(image, image_copies, in_buffer, in_offset, false)) {
+        if (timing.slot) ++timing.slot->direct;
+        // Same postcondition as Runtime::UploadImage. The GPU buffer remains authoritative.
+        image.flags &= ~ImageFlagBits::Dirty;
+        if (Vulkan::FrameCapture::Audit()) {
+            Vulkan::FrameCapture::AuditNote(fmt::format("upload direct {:#x} {}x{}",
+                                                        image.info.guest_address,
+                                                        image.info.size.width,
+                                                        image.info.size.height));
+        }
+        return;
+    }
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
     for (auto& copy : image_copies) {
         copy.bufferOffset += offset;
     }
 
+    if (Vulkan::FrameCapture::Audit()) {
+        Vulkan::FrameCapture::AuditNote(fmt::format(
+            "upload {:#x} {}x{}x{} format {} gpu_modified {} gpu_dirty {}",
+            image.info.guest_address, image.info.size.width, image.info.size.height,
+            image.info.resources.layers, static_cast<int>(image.info.pixel_format),
+            int(is_gpu_modified), int(is_gpu_dirty)));
+    }
+    HdrTransferTrace::Target("upload-refresh", scheduler.CurrentTick(), image, offset);
     runtime.UploadImage(&image, buffer, image_copies);
 }
 
@@ -1524,16 +1659,20 @@ void TextureCache::GarbageCollectImages() {
         // collector evicted images used two or three frames ago on every submission and wrote
         // GPU-written ones back. Compare with the driver's current budget instead.
         // ORDER1886_GC_BUDGET_MB=N: this rule with a fixed budget on any GPU (tests on a desktop).
+        // A discrete card under 13 GiB follows the live budget too: its start-up thresholds would
+        // evict while most of the card is free.
         static const u64 forced_budget = [] {
             const char* env = std::getenv("ORDER1886_GC_BUDGET_MB");
             return env ? std::strtoull(env, nullptr, 10) << 20 : 0;
         }();
-        if (instance.IsIntegrated() || forced_budget) {
+        if (instance.IsIntegrated() || forced_budget ||
+            VideoCore::MemoryPolicy::LowVram(false, instance.GetDeviceLocalMemorySize())) {
             const u64 budget = forced_budget ? forced_budget : instance.GetDeviceMemoryBudgetNow();
             if (budget != 0) {
-                trigger_gc_memory = budget / 10 * 7;
-                pressure_gc_memory = budget / 100 * 85;
-                critical_gc_memory = budget / 100 * 95;
+                const auto shares = VideoCore::MemoryPolicy::ShareThresholds(budget);
+                trigger_gc_memory = shares.trigger;
+                pressure_gc_memory = shares.pressure;
+                critical_gc_memory = shares.critical;
             }
         }
     }

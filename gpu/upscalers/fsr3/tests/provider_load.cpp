@@ -1,5 +1,10 @@
 #include "order1886_upscale.h"
 #include <cstdio>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 extern "C" OrderUpscaleStatus order1886_fsr_get_api(uint32_t, OrderUpscaleProviderApi*);
 
@@ -18,6 +23,17 @@ int main() {
         context || !error[0]) return 3;
     if (api.dispatch(nullptr, nullptr, error, sizeof(error)) != ORDER_UPSCALE_INVALID_ARGUMENT) return 4;
     api.destroy(nullptr);
+#ifdef _WIN32
+    // The names the runtime resolves in this DLL.
+    const HMODULE module = GetModuleHandleA("order1886_fsr3.dll");
+    const char* const exports[] = {"order1886_fsr_get_api", "order1886_fsr_fg_create",
+                                   "order1886_fsr_fg_dispatch", "order1886_fsr_fg_destroy"};
+    for (const char* name : exports)
+        if (!module || !GetProcAddress(module, name)) {
+            std::fprintf(stderr, "missing export %s\n", name);
+            return 5;
+        }
+#endif
     std::printf("Loaded %s %s; production ABI/null contracts passed\n", api.name, api.version);
     return 0;
 }

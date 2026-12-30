@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The film pass's picture at neural rendering's size (vk_order_neural.cpp): the area average of
+// the source texels each output texel covers, in linear light, stored display-encoded.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D source_tex;
+layout(binding = 1, rgba8) uniform writeonly image2D out_image;
+
+layout(push_constant) uniform Constants {
+    uvec2 source;
+    uvec2 size;
+    uint depth_inverted; // unused here
+};
+
+vec3 ToLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+vec3 ToDisplay(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308)));
+}
+
+void main() {
+    const uvec2 p = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    const vec2 ratio = vec2(source) / vec2(size);
+    const vec2 lo = vec2(p) * ratio;
+    const vec2 hi = min(lo + ratio, vec2(source));
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int y = int(lo.y); float(y) < hi.y; ++y) {
+        const float high = min(hi.y, float(y + 1)) - max(lo.y, float(y));
+        for (int x = int(lo.x); float(x) < hi.x; ++x) {
+            const float weight = high * (min(hi.x, float(x + 1)) - max(lo.x, float(x)));
+            sum += weight * ToLinear(texelFetch(source_tex, ivec2(x, y), 0).rgb);
+            total += weight;
+        }
+    }
+    imageStore(out_image, ivec2(p), vec4(ToDisplay(sum / max(total, 1e-6)), 1.0));
+}

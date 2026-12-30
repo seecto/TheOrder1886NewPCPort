@@ -1,0 +1,36 @@
+/* The Order: 1886 startup splash: the emblem settles out of the dark once, then a light
+ * crosses it, while the launcher initialises. shell.ts holds the splash for the same 900ms. */
+.boot-splash.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.boot-splash.is-leaving .boot-splash-lockup {
+  transform: scale(1.02);
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash.is-leaving,
+  .boot-splash.is-leaving .boot-splash-lockup {
+    transition: none;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .boot-splash.is-playing .boot-splash-mark {
+    animation: order-emblem-in 640ms cubic-bezier(0.2, 0.82, 0.22, 1) backwards;
+  }
+  .boot-splash.is-playing .boot-splash-shine {
+    animation: order-emblem-shine 600ms 300ms cubic-bezier(0.4, 0, 0.3, 1) both;
+  }
+  @keyframes order-emblem-in {
+    from { opacity: 0; transform: scale(0.88); filter: brightness(0.35) blur(5px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes order-emblem-shine {
+    0% { opacity: 0; background-position: 100% 0; }
+    20% { opacity: 1; }
+    80% { opacity: 1; }
+    100% { opacity: 0; background-position: 0 0; }
+  }
+}

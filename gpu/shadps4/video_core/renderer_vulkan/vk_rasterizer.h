@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <unordered_set>
+
 #include <unordered_map>
 
 #include <atomic>
@@ -27,6 +29,7 @@
 
 namespace AmdGpu {
 struct Liverpool;
+struct PM4DmaData;
 }
 
 namespace Core {
@@ -37,6 +40,8 @@ namespace Vulkan {
 
 class GraphicsPipeline;
 class Runtime;
+class OrderGeometryCapture;
+class OrderLightDump;
 
 class Rasterizer {
 public:
@@ -88,7 +93,8 @@ public:
     void ScopedMarkerInsertColor(const std::string_view& str, const u32 color,
                                  bool from_guest = false);
 
-    void FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds);
+    void FillBuffer(VAddr address, u32 num_bytes, u32 value);
+    void FillGds(const AmdGpu::PM4DmaData& dma);
     void CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, bool src_gds);
     u32 ReadDataFromGds(u32 gsd_offset);
     bool InvalidateMemory(VAddr addr, u64 size, bool assume_locks = false);
@@ -140,6 +146,10 @@ public:
     bool IsGpuSideThreadId(u32 tid) const;
     /// A guest write hit a protected page.
     bool OnWriteFault(VAddr addr, bool assume_locks);
+    /// BufferCache::NoteGuestSync
+    void NoteGuestSync() {
+        buffer_cache.NoteGuestSync();
+    }
     bool ReadMemory(VAddr addr, u64 size, bool assume_locks = false);
     void ProcessDownloadImages();
     bool IsMapped(VAddr addr, u64 size);
@@ -171,6 +181,8 @@ public:
 
 private:
     void PrepareRenderState(const GraphicsPipeline* pipeline);
+    /// The output chain's view of a draw (order_output_chain.h).
+    void NoteChainDraw(const GraphicsPipeline& pipeline);
     RenderState BeginRendering(const GraphicsPipeline* pipeline);
     RenderState BeginRenderingFull(const GraphicsPipeline* pipeline);
     /// a draw continuing the open render pass with the same inputs gets the same render
@@ -207,7 +219,7 @@ private:
 
     void UpdateDynamicState(const GraphicsPipeline* pipeline, bool is_indexed) const;
     void UpdateViewportScissorState() const;
-    void UpdateDepthStencilState() const;
+    void UpdateDepthStencilState(const GraphicsPipeline* pipeline) const;
     /// the squaring pipeline of a scaled MIN/MAX blend when this draw can use it.
     vk::Pipeline SquarePass(const GraphicsPipeline& pipeline) const;
     void UpdatePrimitiveState(bool is_indexed) const;
@@ -230,6 +242,8 @@ private:
         u32 max_count;
     };
     /// Everything of an indirect draw after the pipeline selection (GPU thread or stage B).
+    void NoteSceneDraw(const GraphicsPipeline* pipeline, bool is_indexed, u32 index_offset,
+                       const IndirectDraw* indirect);
     void DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_indexed,
                             const IndirectDraw& indirect);
     /// Everything of an indirect dispatch after the pipeline selection.
@@ -318,6 +332,16 @@ private:
     /// bounded by index_bind.count; returns where the draw reads them (the source if not).
     std::pair<vk::Buffer, u64> ClampIndexedIndirect(const VideoCore::Buffer* args, u64 offset,
                                                     u32 count, u32 stride);
+    /// One record of the game's 16-byte-spaced argument tables: the first draw clamps the whole
+    /// 4 KiB window of the table in one dispatch, the others find theirs done and do not end
+    /// the render pass. {} if the record needs its own dispatch.
+    std::optional<std::pair<vk::Buffer, u64>> ClampedRecord(const VideoCore::Buffer* args,
+                                                            u64 offset);
+    /// Records the clamp of `push[0]` records from args to clamped_args at `out`.
+    void RecordIndexClamp(const VideoCore::Buffer* args, u64 begin, u64 size, u64 out,
+                          u64 out_size, const std::array<u32, 4>& push);
+    /// Room in the clamped_args ring.
+    u64 ReserveClampedArgs(u64 size);
 
     void ResetBindings(bool is_compute);
 
@@ -382,6 +406,9 @@ private:
     u32 set_write_index{};
     Pipeline::DescriptorWrites set_writes;
     Shader::PushData push_data;
+    std::unique_ptr<OrderGeometryCapture> geometry_capture;
+    std::unique_ptr<OrderLightDump> light_dump;
+    bool geometry_draw_active = false;
 
     // bindings point at their description instead of copying it (a hot spot): into
     // image_desc_cache for memoized lookups (pinned for the current BindTextures call), else
@@ -429,6 +456,8 @@ private:
         VideoCore::ImageId image_id{};
     };
     std::array<LastTarget, AmdGpu::NUM_COLOR_BUFFERS + 1> last_targets{}; ///< CBs, then DB
+    /// Draw-time HTILE expansion, ported from saxons-kicks/theorder1886-port 7cf7979.
+    std::unordered_set<VAddr> uncompressed_htiles;
     template <typename... Parts>
     VideoCore::ImageId FindTargetMemoized(VideoCore::TextureCache::ImageDesc& desc,
                                           LastTarget& last, auto&& make_desc,
@@ -471,6 +500,7 @@ private:
         bool pending;
         bool resolved;
     } draw_inputs{};
+    bool reflection_opaque_normal_pass = false;
     // textures of a draw bound on the helper thread while this thread binds buffers.
     static bool BindHelperWanted();
     BindHelper bind_helper{BindHelperWanted()};
@@ -551,6 +581,15 @@ private:
         vk::UniquePipelineLayout layout;
         vk::UniquePipeline pipeline;
     } clamp_pipe; ///< created on first use
+    /// A clamped window of an argument table, valid while its runtime write watch is armed.
+    struct ClampedWindow {
+        u64 begin = 0;                ///< of the first record, in the arena
+        std::array<u32, 4> limits{};  ///< the index counts it was clamped for
+        std::array<u64, 4> out{};     ///< where, per limit
+    };
+    std::array<ClampedWindow, 8> clamped_windows; ///< one per Runtime write watch
+    std::array<u32, 4> clamp_limits{}; ///< the limits draws asked for lately
+    u32 next_clamped_window = 0, next_clamp_limit = 0;
 
     /// Submissions (prepared draws) kept alive until stage B reaches the position.
     std::deque<std::pair<u64, std::shared_ptr<const void>>> pipe_keepalive;

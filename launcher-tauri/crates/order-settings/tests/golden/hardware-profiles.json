@@ -1,0 +1,2936 @@
+{
+  "E01": {
+    "bottleneck": "processor (not modelled)",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "Powerful GPU, weak CPU",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [],
+    "gpu_ms": [
+      9.7,
+      14.4
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      10437,
+      12037
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "auto",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card",
+      "processor limit"
+    ],
+    "vram_mib": [
+      4615,
+      8315
+    ],
+    "warnings": [
+      "This processor may not feed 60 real frames a second; the game's processor cost is not measured."
+    ]
+  },
+  "E02": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Weak GPU, powerful CPU",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      9.2,
+      16.0
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "ultra performance",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2154,
+      3992
+    ],
+    "warnings": []
+  },
+  "E03": {
+    "bottleneck": "system memory",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Large VRAM, limited system RAM",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.9,
+      9.6
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9495,
+      11095
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      2366,
+      6066
+    ],
+    "warnings": [
+      "The game is estimated to need more memory than this PC has beside Windows. Close other programs."
+    ]
+  },
+  "E04": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Small VRAM, abundant system RAM",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.7,
+      11.2
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      1806,
+      3992
+    ],
+    "warnings": []
+  },
+  "E05": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "NVIDIA runtimes missing",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [
+      "FSR or the game's own anti-aliasing in place of DLSS",
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      11.1,
+      14.9
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "absent",
+      "frame_warp": "absent",
+      "nr": "absent",
+      "sr": "absent"
+    },
+    "ram_mib": [
+      10437,
+      12037
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "film_grain": "on",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "motion_blur": "auto",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "render_width": "3840",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_motion_repair": "0",
+      "upscaler": "fsr",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS": "Its NVIDIA library is not installed for this release.",
+      "DLSS 5 neural rendering": "Its NVIDIA library is not installed for this release.",
+      "Frame generation": "Its NVIDIA library is not installed for this release.",
+      "Frame generation 3x/4x": "Its NVIDIA library is not installed for this release."
+    },
+    "validation": [
+      "this build on the recorded PC"
+    ],
+    "vram_mib": [
+      4395,
+      8095
+    ],
+    "warnings": []
+  },
+  "E06": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Multiple adapters (integrated listed first)",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.1,
+      11.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2411,
+      6111
+    ],
+    "warnings": []
+  },
+  "E07": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Unsupported features: RTX 4090 asked for neural rendering",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.7,
+      11.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [
+      {
+        "effective": "not on this card",
+        "key": "frame_generation",
+        "label": "Frame generation",
+        "reason": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+        "requested": "4x"
+      },
+      {
+        "effective": "not on this card",
+        "key": "neural_rendering",
+        "label": "Neural rendering",
+        "reason": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+        "requested": "on"
+      }
+    ],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": []
+  },
+  "E08": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "Little memory free despite 32 GB",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [],
+    "gpu_ms": [
+      9.1,
+      11.7
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "this build on the recorded PC"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": [
+      "Windows has little memory left to commit (page file); recorded runs peaked at 13-14 GB."
+    ]
+  },
+  "E09": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Reference owner's profile moved to an RTX 3060",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      10.3,
+      15.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [
+      {
+        "effective": "not on this card",
+        "key": "frame_generation",
+        "label": "Frame generation",
+        "reason": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+        "requested": "2x"
+      },
+      {
+        "effective": "not on this card",
+        "key": "neural_rendering",
+        "label": "Neural rendering",
+        "reason": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+        "requested": "on"
+      }
+    ],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5604
+    ],
+    "warnings": []
+  },
+  "E10": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "Driver changed (same PC as H20)",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [],
+    "gpu_ms": [
+      9.1,
+      11.7
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "this build on the recorded PC"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": []
+  },
+  "E11": {
+    "bottleneck": "unknown",
+    "capabilities": {
+      "fg": "no: DLSS needs a GeForce RTX card.",
+      "mfg": "no: DLSS needs a GeForce RTX card.",
+      "nr": "no: DLSS needs a GeForce RTX card.",
+      "sr": "no: DLSS needs a GeForce RTX card."
+    },
+    "case": "Nothing detected",
+    "confidence": "Unknown: GPU time is not known for this card",
+    "fallbacks": [
+      "FSR or the game's own anti-aliasing in place of DLSS",
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": null,
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS": "DLSS needs a GeForce RTX card.",
+      "DLSS 5 neural rendering": "DLSS needs a GeForce RTX card.",
+      "Frame generation": "DLSS needs a GeForce RTX card.",
+      "Frame generation 3x/4x": "DLSS needs a GeForce RTX card."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "processor limit",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1806,
+      5506
+    ],
+    "warnings": [
+      "No display was detected: sizes follow the current Resolution and no frames are generated."
+    ]
+  },
+  "E12": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "60 Hz display",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      8.2,
+      12.3
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      3431,
+      7131
+    ],
+    "warnings": []
+  },
+  "E13": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "240 Hz display",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.1,
+      11.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2411,
+      6111
+    ],
+    "warnings": []
+  },
+  "E14": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "TV switched off",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [],
+    "gpu_ms": [
+      7.2,
+      9.2
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "this build on the recorded PC"
+    ],
+    "vram_mib": [
+      3431,
+      7131
+    ],
+    "warnings": [
+      "No display was detected: sizes follow the current Resolution and no frames are generated."
+    ]
+  },
+  "E15": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "Ultrawide 3440x1440",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [],
+    "gpu_ms": [
+      6.3,
+      10.4
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9675,
+      11275
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2707,
+      6407
+    ],
+    "warnings": []
+  },
+  "E16": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "720p display",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.2,
+      11.4
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "1280x720",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1876,
+      5576
+    ],
+    "warnings": []
+  },
+  "E17": {
+    "bottleneck": "GPU",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Laptop RTX 2070 Max-Q",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      17.7,
+      29.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "max-fps",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "120",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5348
+    ],
+    "warnings": []
+  },
+  "H01": {
+    "bottleneck": "system memory",
+    "capabilities": {
+      "fg": "no: DLSS needs a GeForce RTX card.",
+      "mfg": "no: DLSS needs a GeForce RTX card.",
+      "nr": "no: DLSS needs a GeForce RTX card.",
+      "sr": "no: DLSS needs a GeForce RTX card."
+    },
+    "case": "Older NVIDIA, 4 GB",
+    "confidence": "Unknown: GPU time is not known for this card",
+    "fallbacks": [
+      "FSR or the game's own anti-aliasing in place of DLSS",
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": null,
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS": "DLSS needs a GeForce RTX card.",
+      "DLSS 5 neural rendering": "DLSS needs a GeForce RTX card.",
+      "Frame generation": "DLSS needs a GeForce RTX card.",
+      "Frame generation 3x/4x": "DLSS needs a GeForce RTX card."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "processor limit",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1806,
+      2640
+    ],
+    "warnings": [
+      "The game is estimated to need more memory than this PC has beside Windows. Close other programs."
+    ]
+  },
+  "H02": {
+    "bottleneck": "system memory",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 2060 6 GB, 8 GB RAM",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.7,
+      11.2
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "processor limit",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1806,
+      3992
+    ],
+    "warnings": [
+      "The game is estimated to need more memory than this PC has beside Windows. Close other programs."
+    ]
+  },
+  "H03": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 2060 6 GB, 16 GB RAM",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.7,
+      11.2
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1806,
+      3992
+    ],
+    "warnings": []
+  },
+  "H04": {
+    "bottleneck": "GPU",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 2070",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      11.8,
+      19.7
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "max-fps",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "120",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5348
+    ],
+    "warnings": []
+  },
+  "H05": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 2080 Ti",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.9,
+      9.2
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      2009,
+      5709
+    ],
+    "warnings": []
+  },
+  "H06": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 3050 6 GB",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      6.0,
+      11.9
+    ],
+    "offered": [
+      "compatibility",
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "compatibility",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "off",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "film_grain": "on",
+      "frame_rate": "30",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "reflections": "0",
+      "reflex": "off",
+      "render_width": "1280",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "upscaler": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1806,
+      3992
+    ],
+    "warnings": []
+  },
+  "H07": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 3060 12 GB",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      10.3,
+      15.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5604
+    ],
+    "warnings": []
+  },
+  "H08": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 3070",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      9.4,
+      15.4
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9675,
+      11275
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2305,
+      5348
+    ],
+    "warnings": []
+  },
+  "H09": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 3080 10 GB",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      6.8,
+      12.1
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9675,
+      11275
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      2305,
+      6005
+    ],
+    "warnings": []
+  },
+  "H10": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "no: DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 3090",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "no generated frames",
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      5.9,
+      9.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9495,
+      11095
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation": "DLSS Frame Generation needs a GeForce RTX 40 or newer.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2366,
+      6066
+    ],
+    "warnings": []
+  },
+  "H11": {
+    "bottleneck": "GPU",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 4060",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      8.8,
+      14.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "max-fps",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "120",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5348
+    ],
+    "warnings": []
+  },
+  "H12": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 4060 Ti 16 GB",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      9.8,
+      16.3
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2411,
+      6111
+    ],
+    "warnings": []
+  },
+  "H13": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 4070",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.1,
+      11.8
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2411,
+      6111
+    ],
+    "warnings": []
+  },
+  "H14": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 4080",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      10.4,
+      15.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": []
+  },
+  "H15": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "RTX 4090",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      7.7,
+      11.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": []
+  },
+  "H16": {
+    "bottleneck": "GPU",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5060",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [],
+    "gpu_ms": [
+      7.0,
+      11.6
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "max-fps",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "120",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "motion_blur": "off",
+      "neural_rendering": "off",
+      "reflections": "0",
+      "reflex": "on",
+      "resolution": "1920x1080",
+      "shadow_quality": "original",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      1904,
+      5348
+    ],
+    "warnings": []
+  },
+  "H17": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5060 Ti 16 GB",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [],
+    "gpu_ms": [
+      8.0,
+      13.3
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9407,
+      11007
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2411,
+      6111
+    ],
+    "warnings": []
+  },
+  "H18": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5070",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [],
+    "gpu_ms": [
+      8.5,
+      12.9
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9675,
+      11275
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      2707,
+      6407
+    ],
+    "warnings": []
+  },
+  "H19": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5070 Ti",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [],
+    "gpu_ms": [
+      7.0,
+      11.4
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9495,
+      11095
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      3017,
+      6717
+    ],
+    "warnings": []
+  },
+  "H20": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "Protected reference: RTX 5080, Ryzen 9 9900X3D",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [],
+    "gpu_ms": [
+      9.1,
+      11.7
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "this build on the recorded PC"
+    ],
+    "vram_mib": [
+      4083,
+      7783
+    ],
+    "warnings": []
+  },
+  "H21": {
+    "bottleneck": "processor (not modelled)",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5080, 16 GB RAM, older CPU",
+    "confidence": "Good: estimated from recordings on this card model",
+    "fallbacks": [],
+    "gpu_ms": [
+      7.2,
+      9.2
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9875,
+      11475
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "quality",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "processor limit",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      3431,
+      7131
+    ],
+    "warnings": [
+      "This processor may not feed 60 real frames a second; the game's processor cost is not measured."
+    ]
+  },
+  "H22": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "yes",
+      "sr": "yes"
+    },
+    "case": "RTX 5090",
+    "confidence": "Fair: scaled from an RTX 5080, not measured on this card",
+    "fallbacks": [],
+    "gpu_ms": [
+      10.9,
+      16.1
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      10437,
+      12037
+    ],
+    "recommended": "quality",
+    "settings": {
+      "ambient_occlusion": "1",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "on",
+      "dlssPreset": "K",
+      "fg_hudless": "0",
+      "film_grain": "on",
+      "frame_generation": "2x",
+      "frame_rate": "60",
+      "frames_queued": "1",
+      "motion_blur": "auto",
+      "neural_rendering": "off",
+      "ray_traced_ambient": "1",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "high",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "native",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card"
+    ],
+    "vram_mib": [
+      5267,
+      8967
+    ],
+    "warnings": []
+  },
+  "H23": {
+    "bottleneck": "frame rate limit",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "no: Frame Generation 3x and 4x need a GeForce RTX 50 or newer.",
+      "nr": "no: Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "sr": "yes"
+    },
+    "case": "Laptop RTX 4060",
+    "confidence": "Low: scaled from an RTX 5080 through an interpolated or laptop factor",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": [
+      9.3,
+      15.9
+    ],
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9675,
+      11275
+    ],
+    "recommended": "balanced",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "2560x1440",
+      "shadow_quality": "high",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "performance",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {
+      "DLSS 5 neural rendering": "Needs GeForce RTX 50; NVIDIA has not released a runtime for this card.",
+      "Frame generation 3x/4x": "Frame Generation 3x and 4x need a GeForce RTX 50 or newer."
+    },
+    "validation": [
+      "performance, memory and feature start on this card",
+      "behaviour with this much system memory"
+    ],
+    "vram_mib": [
+      2262,
+      5348
+    ],
+    "warnings": []
+  },
+  "H24": {
+    "bottleneck": "unknown",
+    "capabilities": {
+      "fg": "yes",
+      "mfg": "yes",
+      "nr": "unknown: Only ever run on RTX 50; the game asks the driver at start.",
+      "sr": "yes"
+    },
+    "case": "Unknown future GPU, memory not reported",
+    "confidence": "Unknown: GPU time is not known for this card",
+    "fallbacks": [
+      "neural rendering off"
+    ],
+    "gpu_ms": null,
+    "offered": [
+      "max-fps",
+      "performance",
+      "balanced",
+      "quality",
+      "ultra"
+    ],
+    "overrides": [],
+    "providers": {
+      "fg": "installed",
+      "frame_warp": "installed",
+      "nr": "installed",
+      "sr": "installed"
+    },
+    "ram_mib": [
+      9495,
+      11095
+    ],
+    "recommended": "performance",
+    "settings": {
+      "ambient_occlusion": "0",
+      "anisotropic_filtering": "on",
+      "chromatic_aberration": "on",
+      "depth_of_field": "off",
+      "dlssPreset": "K",
+      "film_grain": "on",
+      "frame_generation": "off",
+      "frame_rate": "60",
+      "frame_warp": "off",
+      "frames_queued": "1",
+      "neural_rendering": "off",
+      "reflections": "1",
+      "reflex": "on",
+      "resolution": "3840x2160",
+      "shadow_quality": "original",
+      "sr_mip_bias": "1",
+      "sr_motion_repair": "0",
+      "upscaler": "dlss",
+      "upscaler_mode": "balanced",
+      "upscaler_sharpening": "off"
+    },
+    "unavailable": {},
+    "validation": [
+      "performance, memory and feature start on this card",
+      "processor limit"
+    ],
+    "vram_mib": [
+      2366,
+      6066
+    ],
+    "warnings": []
+  }
+}

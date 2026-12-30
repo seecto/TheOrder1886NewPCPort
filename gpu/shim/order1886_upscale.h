@@ -86,6 +86,13 @@ typedef struct OrderUpscaleProviderApi {
 
 typedef OrderUpscaleStatus (*OrderUpscaleGetApi)(uint32_t abi, OrderUpscaleProviderApi* api);
 
+// Optional separately exported entry point; ABI1 table/layout stays unchanged.
+// Records feature creation only in the caller's open command buffer: no image
+// evaluation and no history advancement. Caller submits/waits before first use,
+// or discards this isolated recording on failure before destroying the context.
+typedef OrderUpscaleStatus (*OrderUpscalePrepare)(void* context, VkCommandBuffer command_buffer,
+                                                 char* error, size_t error_size);
+
 #ifdef __cplusplus
 }
 #endif

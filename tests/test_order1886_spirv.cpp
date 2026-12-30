@@ -15,6 +15,7 @@
 #include <spirv/unified1/GLSL.std.450.h>
 #include "shader_recompiler/backend/spirv/emit_spirv_instructions.h"
 #include "shader_recompiler/backend/spirv/spirv_emit_context.h"
+#include "shader_recompiler/frontend/translate/translate.h"
 
 namespace {
 using namespace Shader;
@@ -297,6 +298,75 @@ void WriteModule(const std::filesystem::path& path, const std::vector<u32>& code
     out.write(reinterpret_cast<const char*>(code.data()), code.size() * sizeof(u32));
     Require(bool(out), "Could not write validation module");
 }
+
+std::vector<u32> CheckMadakRounding() {
+    using namespace Shader::Gcn;
+    for (const bool fused : {false, true}) {
+        Common::ObjectPool<IR::Inst> pool;
+        IR::Block block{pool};
+        Info info{};
+        info.hw_stage = HwStage::Compute;
+        info.sw_stage = SwStage::Compute;
+        RuntimeInfo runtime{};
+        runtime.Initialize(info.hw_stage, info.sw_stage);
+        Profile profile{};
+        Translator translator{info, runtime, profile};
+        GcnInst instruction{};
+        instruction.opcode = fused ? Opcode::V_FMA_F32 : Opcode::V_MADAK_F32;
+        instruction.category = InstCategory::VectorALU;
+        instruction.length = 8;
+        instruction.src_count = 3;
+        instruction.dst_count = 1;
+        for (u32 i = 0; i < 2; ++i) {
+            instruction.src[i].field = OperandField::VectorGPR;
+            instruction.src[i].type = ScalarType::Float32;
+            instruction.src[i].code = i;
+        }
+        instruction.src[2].field = OperandField::LiteralConst;
+        instruction.src[2].type = ScalarType::Float32;
+        instruction.src[2].code = 0xbf800000; // literal addend -1, not a multiplier
+        instruction.dst[0].field = OperandField::VectorGPR;
+        instruction.dst[0].type = ScalarType::Float32;
+        instruction.dst[0].code = 2;
+        translator.Translate(&block, 0, IR::Condition::True, std::span{&instruction, 1});
+        u32 products = 0, sums = 0, fmas = 0;
+        IR::Inst* multiply = nullptr;
+        for (auto& inst : block) {
+            if (inst.GetOpcode() == IR::Opcode::FPMul32) { ++products; multiply = &inst; }
+            if (inst.GetOpcode() == IR::Opcode::FPFma32) ++fmas;
+            if (inst.GetOpcode() == IR::Opcode::FPAdd32) {
+                ++sums;
+                Require(inst.Arg(0).TryInst() == multiply, "MADAK product/add order changed");
+                Require(inst.Arg(1).IsImmediate() && inst.Arg(1).F32() == -1.0f,
+                        "MADAK literal is not the addend");
+            }
+        }
+        Require(fused ? (fmas == 1 && !products && !sums)
+                      : (!fmas && products == 1 && sums == 1),
+                "MADAK must round multiply and add separately; true FMA must stay fused");
+    }
+    // A normal finite cancellation case distinguishes two roundings from FMA.
+    const float a = std::bit_cast<float>(0x3f800001U);
+    const float b = std::bit_cast<float>(0x3f7ffffeU);
+    volatile float rounded_product = a * b;
+    const float separated = rounded_product - 1.0f;
+    Require(separated == 0.0f && std::fma(a, b, -1.0f) == -0x1p-46f,
+            "MADAK regression values do not distinguish fused rounding");
+    Fixture fixture;
+    fixture.Begin();
+    auto& ctx = *fixture.context;
+    const auto product = EmitFPMul32(ctx, nullptr, ctx.ConstF32(a), ctx.ConstF32(b));
+    const auto sum = EmitFPAdd32(ctx, nullptr, product, ctx.ConstF32(-1.0f));
+    const auto code = fixture.Finish();
+    u32 precise = 0;
+    for (const auto& inst : Decode(code)) {
+        if (inst.op == spv::Op::OpDecorate &&
+            (inst.words[1] == product.value || inst.words[1] == sum.value) &&
+            inst.words[2] == u32(spv::Decoration::NoContraction)) ++precise;
+    }
+    Require(precise == 2, "Backend allows the rounded MADAK pair to contract");
+    return code;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -307,11 +377,13 @@ int main(int argc, char** argv) {
         const auto atomics = CheckAtomicBranches();
         const auto math = CheckNanMath(false);
         const auto trinary_math = CheckNanMath(true);
+        const auto madak = CheckMadakRounding();
         if (argc > 1) {
             std::filesystem::create_directories(argv[1]);
             WriteModule(std::filesystem::path(argv[1]) / "order-atomics.spv", atomics);
             WriteModule(std::filesystem::path(argv[1]) / "order-nan-math.spv", math);
             WriteModule(std::filesystem::path(argv[1]) / "order-nan-math-trinary.spv", trinary_math);
+            WriteModule(std::filesystem::path(argv[1]) / "order-madak-rounding.spv", madak);
         }
         std::cout << "Order SPIR-V atomic control flow and NaN math passed\n";
         return 0;
