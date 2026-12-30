@@ -50,7 +50,6 @@ class TextureCache {
     // Default values for garbage collection
     static constexpr s64 DEFAULT_PRESSURE_GC_MEMORY = 1_GB + 512_MB;
     static constexpr s64 DEFAULT_CRITICAL_GC_MEMORY = 3_GB;
-    static constexpr s64 TARGET_GC_THRESHOLD = 8_GB;
 
     using ImageIds = boost::container::small_vector<ImageId, 16>;
 
@@ -113,7 +112,7 @@ public:
     }
 
     /// Invalidates any image in the logical page range.
-    void InvalidateMemory(VAddr addr, size_t size);
+    void InvalidateMemory(VAddr addr, size_t size, bool gpu_caller = false);
 
     /// (#138): guest memory written through the backing view (readbacks, buffer
     /// downloads), which bypasses page tracking. Any lock may be held: images over the range
@@ -479,6 +478,13 @@ private:
     void RetireReadbacks();
     PageTable page_table;
     std::mutex mutex;
+    // Diagnostic only. Keep fault handling free of logging, allocation and timers.
+    // The texture mutex serialises these records with the consumer in RefreshImage.
+    struct LargeWrite {
+        u64 uid{}, offset{}, length{}, count{}, gpu{}, reports{};
+    };
+    std::array<LargeWrite, 16> large_writes{};
+    bool trace_large_writes{};
     /// (#138): under `mutex`. GPU-modified images hold the written data themselves.
     void ApplyBackingWrites();
     std::mutex backing_writes_mutex;

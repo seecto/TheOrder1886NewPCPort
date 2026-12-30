@@ -101,39 +101,4 @@ public:
     static void OnGBufferPass(VideoCore::ImageId) {}
     static void OnDisplayPass(VideoCore::ImageId) {}
 };
-
-class TemporalUpscaler {
-public:
-    TemporalUpscaler(const Instance&, Scheduler&, VideoCore::TextureCache&, Runtime&,
-                     CameraMotion&, SceneTargets&) {}
-    static constexpr bool Enabled() { return false; }
-    static void OnSceneColor(VideoCore::ImageId) {}
-    static void OnBlendedSceneDraw() {}
-    static void OnSceneComposite() {}
-    static void OnDispatch(u64) {}
-    static constexpr bool OnFrameStart() { return false; }
-    static constexpr bool RasterScaling() { return false; }
-    static constexpr float SceneMipBias() { return 0; }
-    static constexpr u64 RedirectState() { return 0; }
-    static constexpr std::array<float, 2> Jitter() { return {}; }
-    static void OnDraw(u64, VideoCore::ImageId, VideoCore::ImageId, bool) {}
-    static void OnColorTarget(VideoCore::ImageId) {}
-    struct Target {
-        vk::ImageView view;
-        vk::ImageLayout layout;
-        u32 width, height;
-        bool native_ui = false;
-    };
-    static constexpr bool RedirectColor(VideoCore::ImageId, const VideoCore::ImageViewInfo&, Target&) { return false; }
-    static constexpr bool RedirectDepth(VideoCore::ImageId, Target&) { return false; }
-    static constexpr bool RedirectSampled(VideoCore::ImageId, const VideoCore::ImageViewInfo&,
-                                          vk::ImageView&, vk::ImageLayout&) { return false; }
-    static constexpr bool RedirectsSampled(VideoCore::ImageId) { return false; }
-    struct Display {
-        vk::Image image;
-        vk::Format format;
-        u32 width, height;
-    };
-    static constexpr bool DisplayOverride(VAddr, Display&) { return false; }
-};
 } // namespace Vulkan

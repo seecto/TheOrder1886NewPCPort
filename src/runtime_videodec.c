@@ -2,6 +2,7 @@
  * Structures, sizes and the resource estimate follow shadPS4's videodec (GPL-2.0-or-later);
  * pictures larger than the game's frame buffer are an error code instead of an overflow. */
 #include "runtime.h"
+#include "runtime_stall.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -140,6 +141,7 @@ static int32_t check(Ctrl *ctrl, FrameBuffer *buffer, PictureInfo *info) {
     return 0;
 }
 static ABI int32_t videodec_decode(Ctrl *ctrl, const InputData *input, FrameBuffer *buffer, PictureInfo *info) {
+    ORDER_STALL_TIME(STALL_VIDEO);
     if (!input) return ERR_ARGUMENT_POINTER;
     int32_t r=check(ctrl,buffer,info);
     if (r) return r;
@@ -156,6 +158,7 @@ static ABI int32_t videodec_decode(Ctrl *ctrl, const InputData *input, FrameBuff
 }
 /* One buffered picture per call; the game calls it until no picture comes back. */
 static ABI int32_t videodec_flush(Ctrl *ctrl, FrameBuffer *buffer, PictureInfo *info) {
+    ORDER_STALL_TIME(STALL_VIDEO);
     int32_t r=check(ctrl,buffer,info);
     if (r) return r;
     Decoder *d=ctrl->handle;

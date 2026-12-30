@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
+#include <memory>
 #include <time.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -18,6 +20,7 @@
 #include "ps4_toggles.h"
 #include "ps4_settings.h"
 #include "ps4_perf_stats.h"
+#include "ps4_stage_trace.h"
 #include "ps4_graphics.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "common/debug.h"
@@ -302,17 +305,39 @@ int VideoOutDriver::ChangeBufferAttribute(VideoOutPort* port, s32 attributeIndex
 }
 
 void VideoOutDriver::Flip(const Request& req) {
-    // Capture work identity before enqueueing presentation; later GPU work must not
-    // make a repeated guest buffer look newly rendered when the swap thread catches up.
-    const auto render_serial = Ps4Stats::draws.load(std::memory_order_relaxed) +
-                               Ps4Stats::dispatches.load(std::memory_order_relaxed);
-    const auto address = req.index >= 0 ? req.port->buffer_slots[req.index].address_left : 0;
+    // Use the snapshot taken at preparation on the GPU command thread. Work translated
+    // after this request was queued must not relabel it when presentation catches up.
+    const auto render_serial = req.render_serial;
+    const auto address = req.display_address;
     const bool blank = req.index < 0;
+    const u64 seq = req.trace_seq;
+    Ps4StageTrace::Record(Ps4StageTrace::FlipTake, seq, u64(req.index), req.eop ? 1 : 0);
+    Ps4StageTrace::Record(Ps4StageTrace::RenderIdentity, seq, render_serial, address);
+    // NVIDIA Reflex: the sleep follows this present on the presenting thread, and the guest
+    // learns of the flip only afterwards. Null with Reflex off.
+    std::shared_ptr<std::promise<void>> slept;
+    std::future<void> sleep_done;
+    if (presenter->ReflexActive()) {
+        slept = std::make_shared<std::promise<void>>();
+        sleep_done = slept->get_future();
+    }
     // Update HDR status before presenting, then present the frame (on the swap thread).
-    RunPresenter([this, frame = req.frame, hdr = req.port->is_hdr, render_serial, address, blank] {
+    RunPresenter([this, frame = req.frame, hdr = req.port->is_hdr, render_serial, address, blank,
+                  seq, slept] {
+        Ps4StageTrace::current_seq = seq;
+        Ps4StageTrace::Record(Ps4StageTrace::SwapBegin, seq);
         presenter->SetHDR(hdr);
+        if (slept) {
+            presenter->SetAfterFirstPresent([this, slept] {
+                presenter->ReflexSleep();
+                slept->set_value();
+            });
+        }
         presenter->Present(frame);
         Ps4PerfStats::OnGuestFlip(render_serial, address, blank);
+        Ps4StageTrace::Record(Ps4StageTrace::SwapEnd, seq);
+        Ps4StageTrace::current_seq = 0;
+        presenter->RunAfterFirstPresent();
     });
     Vulkan::FrameCapture::OnFlip(req.index >= 0 ? req.port->buffer_slots[req.index].address_left
                                                 : 0);
@@ -325,6 +350,7 @@ void VideoOutDriver::Flip(const Request& req) {
         static u32 frames;
         static double worst_ms;
         const auto now = Clock::now();
+        const auto frame_begin = last;
         const double frame_ms = std::chrono::duration<double, std::milli>(now - last).count();
         worst_ms = std::max(worst_ms, frame_ms);
         static std::vector<double> intervals;
@@ -358,11 +384,17 @@ void VideoOutDriver::Flip(const Request& req) {
                                  Ps4Stats::t_gc.load()};
         if (stall) {
             std::printf("Stall: %.1f ms frame; waits: readback %.1f ms, GPU ticks %.1f ms, "
-                        "recorder %.1f ms, host copies %.1f ms; %llu compiles %.1f ms; GC %.1f ms\n",
+                        "recorder %.1f ms, host copies %.1f ms; %llu compiles %.1f ms; GC %.1f ms "
+                        "start_steady_ns=%lld end_steady_ns=%lld render_serial=%llu\n",
                         frame_ms, (wait_now[0] - last_wait[0]) / 1e6, (wait_now[1] - last_wait[1]) / 1e6,
                         (wait_now[2] - last_wait[2]) / 1e6, (wait_now[3] - last_wait[3]) / 1e6,
                         static_cast<unsigned long long>(wait_now[5] - last_wait[5]),
-                        (wait_now[4] - last_wait[4]) / 1e6, (wait_now[6] - last_wait[6]) / 1e6);
+                        (wait_now[4] - last_wait[4]) / 1e6, (wait_now[6] - last_wait[6]) / 1e6,
+                        static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            frame_begin.time_since_epoch()).count()),
+                        static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            now.time_since_epoch()).count()),
+                        static_cast<unsigned long long>(render_serial));
         }
         std::copy(std::begin(wait_now), std::end(wait_now), std::begin(last_wait));
         if (stall) {
@@ -569,6 +601,11 @@ void VideoOutDriver::Flip(const Request& req) {
         }
     }
 
+    // Bounded, so a stuck present can only delay the flip, never deadlock it.
+    if (sleep_done.valid()) {
+        sleep_done.wait_for(std::chrono::milliseconds(200));
+    }
+
     // Update flip status.
     auto* port = req.port;
     {
@@ -583,6 +620,8 @@ void VideoOutDriver::Flip(const Request& req) {
             --flip_status.gc_queue_num;
         }
         --flip_status.flip_pending_num;
+        Ps4StageTrace::Record(Ps4StageTrace::GuestFlipPublished, req.trace_seq,
+                              flip_status.count, u64(req.flip_arg));
     }
 
     // Trigger flip events for the port.
@@ -623,7 +662,9 @@ void VideoOutDriver::DrawLastFrame() {
 }
 
 bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
-                                bool is_eop /*= false*/) {
+                                bool is_eop /*= false*/, u64 trace_seq) {
+    if (Ps4StageTrace::On() && trace_seq == 0) trace_seq = Ps4StageTrace::Trace::Get().NextSeq();
+    Ps4StageTrace::Record(Ps4StageTrace::VoSubmitFlip, trace_seq, u64(index), is_eop ? 1 : 0);
     {
         std::unique_lock lock{port->port_mutex};
         if (index != -1 && port->flip_status.flip_pending_num > 16) {
@@ -639,16 +680,24 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
     }
 
     if (!is_eop) {
+        // EOP flips are counted where their DCB is submitted (Liverpool::SubmitGfx).
+        AmdGpu::draw_audit_flips.fetch_add(1, std::memory_order_relaxed);
         // Non EOP flips can arrive from any thread so ask GPU thread to perform them
-        liverpool->SendCommand([=, this]() { SubmitFlipInternal(port, index, flip_arg, is_eop); });
+        liverpool->SendCommand([=, this]() {
+            SubmitFlipInternal(port, index, flip_arg, is_eop, trace_seq);
+        });
     } else {
-        SubmitFlipInternal(port, index, flip_arg, is_eop);
+        SubmitFlipInternal(port, index, flip_arg, is_eop, trace_seq);
     }
 
     return true;
 }
 
-void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop) {
+void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop,
+                                      u64 seq) {
+    Ps4StageTrace::current_seq = seq;
+    Ps4StageTrace::Record(Ps4StageTrace::PrepareBegin, seq, u64(index), is_eop ? 1 : 0);
+    Ps4StageTrace::Record(Ps4StageTrace::FlipIdentity, seq, u64(index), u64(flip_arg));
     Vulkan::Frame* frame;
     if (index == -1) {
         frame = presenter->PrepareBlankFrame(false);
@@ -658,7 +707,13 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
         const auto& group = port->groups[buffer.group_index];
         frame = presenter->PrepareFrame(group, buffer.address_left);
     }
+    Ps4StageTrace::Record(Ps4StageTrace::PrepareEnd, seq);
+    Ps4StageTrace::current_seq = 0;
+    const auto render_serial = Ps4Stats::draws.load(std::memory_order_relaxed) +
+                               Ps4Stats::dispatches.load(std::memory_order_relaxed);
+    const auto display_address = index >= 0 ? port->buffer_slots[index].address_left : 0;
 
+    u64 queued = 0;
     {
         std::scoped_lock lock{mutex};
         requests.push({
@@ -667,7 +722,12 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
             .flip_arg = flip_arg,
             .index = index,
             .eop = is_eop,
+            .trace_seq = seq,
+            .render_serial = render_serial,
+            .display_address = display_address,
         });
+        queued = requests.size();
+        Ps4StageTrace::Record(Ps4StageTrace::FlipQueued, seq, queued);
     }
     request_cv.notify_one();
 }
@@ -686,7 +746,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     // With the in-game menu enabled, the limit it edits is live (Ps4Settings::fps_limit);
     // otherwise the launcher's ORDER1886_FPS_LIMIT keeps its fixed value.
     const auto current_limit = [] {
-        if (Ps4Settings::MenuEnabled()) {
+        if (Ps4Settings::MenuEnabled() || Ps4Settings::LiveEnabled()) {
             const int live = Ps4Settings::Get().fps_limit.load();
             // ParseFpsLimit already bounds the file value; clamp here for the menu's own edits.
             return live > 0 ? u32(std::min(live, 240)) : u32(0);
@@ -724,6 +784,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         timer.Start();
         const auto tick_deadline = std::chrono::steady_clock::now() + vblank_period;
+        Ps4StageTrace::Record(Ps4StageTrace::VblankTick, 0, main_port.vblank_status.count,
+                              main_port.flip_rate);
 
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();

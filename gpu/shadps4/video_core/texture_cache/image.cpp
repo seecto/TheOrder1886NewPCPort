@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/order_oom_fallback.h"
+#include "video_core/order_frame_stalls.h"
 #include "ps4_toggles.h"
 #include <ranges>
 #include "common/assert.h"
@@ -110,18 +112,22 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
     const VkImageCreateInfo image_ci_unsafe = static_cast<VkImageCreateInfo>(image_ci);
     VkImage unsafe_image{};
     VmaAllocationInfo alloc_info{};
-    VkResult result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
-                                     &allocation, &alloc_info);
-    // Taken from upstream shadPS4: a device that cannot honour the budget often still allocates.
-    // One retry with the budget preference cleared beats taking the process down over an image
-    // the guest asked for, and the warning makes the overspend visible.
-    if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-        alloc_ci.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
-        LOG_WARNING(Render_Vulkan, "Allocating image of size {} bytes over budget.",
-                    alloc_info.size);
-        result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image, &allocation,
-                                &alloc_info);
-    }
+    // Past the budget (from upstream shadPS4): a device that cannot honour it often still
+    // allocates. System memory is slower, but better than ending the game over an image the
+    // guest asked for (order_oom_fallback.h).
+    const VkResult result = OomFallback::CreateImage(
+        VK_ERROR_OUT_OF_DEVICE_MEMORY, [&](bool past_budget, bool system_memory) {
+            if (past_budget) {
+                alloc_ci.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+                LOG_WARNING(Render_Vulkan, "Allocating image over budget{}.",
+                            system_memory ? " in system memory" : "");
+            }
+            if (system_memory) {
+                alloc_ci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+            }
+            return vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
+                                  &allocation, &alloc_info);
+        });
     ASSERT_MSG(result == VK_SUCCESS, "Failed allocating image with error {}",
                vk::to_string(vk::Result{result}));
     image = vk::Image{unsafe_image};
@@ -132,6 +138,7 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
              Common::SlotVector<ImageView>& slot_image_views_, const ImageInfo& info_)
     : guest_begin{info_.guest_address}, guest_end{info_.guest_address + info_.guest_size},
       info{info_}, runtime{&runtime_}, slot_image_views{&slot_image_views_} {
+    OrderStalls::Scope stall_timer{OrderStalls::Image};
     Ps4Stats::Timer timer{Ps4Stats::t_image_create};
     if (info.pixel_format == vk::Format::eUndefined) {
         return;
@@ -281,9 +288,43 @@ ImageView& Image::FindView(const ImageViewInfo& view_info, bool ensure_guest_sam
     return (*slot_image_views)[view_id];
 }
 
+namespace {
+
+/// A read of an image whose last accesses were reads in the same layout. False if those already
+/// cover it: no barrier. Else the new barrier covers them too, so a depth image that a pass both
+/// tests against and samples settles after one barrier instead of one per draw.
+bool MergeReads(const auto& state, vk::ImageLayout layout, vk::AccessFlags2& access,
+                vk::PipelineStageFlags2& stage) {
+    constexpr vk::AccessFlags2 reads =
+        vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eDepthStencilAttachmentRead;
+    if (state.layout != layout || !state.access_mask || (state.access_mask & ~reads) ||
+        (access & ~reads)) {
+        return true;
+    }
+    const bool stages_covered = (state.pl_stage & vk::PipelineStageFlagBits2::eAllCommands) ||
+                                !(stage & ~state.pl_stage);
+    if (!(access & ~state.access_mask) && stages_covered) {
+        return false;
+    }
+    access |= state.access_mask;
+    stage |= state.pl_stage;
+    return true;
+}
+
+} // namespace
+
 void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::AccessFlags2 dst_mask,
                         vk::PipelineStageFlags2 dst_stage,
                         std::optional<SubresourceRange> subres_range) {
+    // A depth layout transition is itself a write. A later read-to-read barrier
+    // cannot make that write visible to the second reader. Cover both consumers
+    // up front, whether the first use is sampling or an attachment LOAD.
+    if (dst_layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal) {
+        dst_mask |= vk::AccessFlagBits2::eShaderRead |
+                    vk::AccessFlagBits2::eDepthStencilAttachmentRead;
+        // Match BindTextures, which can sample depth from any shader stage.
+        dst_stage = vk::PipelineStageFlagBits2::eAllCommands;
+    }
     auto& last_state = backing->state;
     auto& subresource_states = backing->subresource_states;
 
@@ -325,11 +366,16 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
                                              vk::AccessFlagBits2::eMemoryWrite;
                 const bool is_write = static_cast<bool>(state.access_mask & write_flags);
                 if (state.layout != dst_layout || state.access_mask != dst_mask || is_write) {
+                    auto access = dst_mask;
+                    auto stage = dst_stage;
+                    if (!MergeReads(state, dst_layout, access, stage)) {
+                        continue;
+                    }
                     barriers.emplace_back(vk::ImageMemoryBarrier2{
                         .srcStageMask = state.pl_stage,
                         .srcAccessMask = state.access_mask,
-                        .dstStageMask = dst_stage,
-                        .dstAccessMask = dst_mask,
+                        .dstStageMask = stage,
+                        .dstAccessMask = access,
                         .oldLayout = state.layout,
                         .newLayout = dst_layout,
                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -344,8 +390,8 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
                         },
                     });
                     state.layout = dst_layout;
-                    state.access_mask = dst_mask;
-                    state.pl_stage = dst_stage;
+                    state.access_mask = access;
+                    state.pl_stage = stage;
                 }
             }
         }
@@ -359,6 +405,9 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
                                      vk::AccessFlagBits2::eMemoryWrite;
         const bool is_write = static_cast<bool>(last_state.access_mask & write_flags);
         if (last_state.layout == dst_layout && last_state.access_mask == dst_mask && !is_write) {
+            return;
+        }
+        if (!MergeReads(last_state, dst_layout, dst_mask, dst_stage)) {
             return;
         }
 

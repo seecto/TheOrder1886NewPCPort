@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Puts neural rendering's picture back over the film pass (vk_order_neural.cpp): a linear-light
+// blend by the strength setting, keeping the film pass's alpha, which the edge filter reads as
+// luminance. At full size the model saw the film pass's own bits, so its picture is used as it is.
+// At a smaller size its change is carried over to the full-size picture:
+// (orig+K)*(model+K)/(shown+K)-K, shown being what the model was given, so that the detail the
+// downscale lost stays.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D original_tex; // display-encoded, full size
+layout(binding = 1) uniform texture2D model_tex;    // display-encoded
+layout(binding = 2) uniform texture2D shown_tex;    // display-encoded, the model's input
+layout(binding = 3, rgba8) uniform writeonly image2D out_image;
+
+layout(push_constant) uniform Constants {
+    uvec2 size;
+    float strength;
+    uint scaled;
+};
+
+const float K = 0.05;
+
+vec3 ToLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+vec3 ToDisplay(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308)));
+}
+
+// Bilinear by hand: with a sampler bound after NGX's own recording the reads came back wrong
+// (seen 2026-12-25 on 621.47), and the other bindings did not.
+vec3 Bilinear(texture2D tex, vec2 uv) {
+    const ivec2 last = textureSize(tex, 0) - 1;
+    const vec2 at = uv * vec2(last + 1) - 0.5;
+    const ivec2 lo = ivec2(floor(at));
+    const vec2 f = at - vec2(lo);
+    const vec3 a = texelFetch(tex, clamp(lo, ivec2(0), last), 0).rgb;
+    const vec3 b = texelFetch(tex, clamp(lo + ivec2(1, 0), ivec2(0), last), 0).rgb;
+    const vec3 c = texelFetch(tex, clamp(lo + ivec2(0, 1), ivec2(0), last), 0).rgb;
+    const vec3 d = texelFetch(tex, clamp(lo + ivec2(1, 1), ivec2(0), last), 0).rgb;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(p), size))) {
+        return;
+    }
+    const vec4 original = texelFetch(original_tex, p, 0);
+    const vec3 before = ToLinear(original.rgb);
+    vec3 changed;
+    if (scaled != 0u) {
+        const vec2 uv = (vec2(p) + 0.5) / vec2(size);
+        const vec3 model = ToLinear(Bilinear(model_tex, uv));
+        const vec3 shown = ToLinear(Bilinear(shown_tex, uv));
+        changed = clamp((before + K) * (model + K) / (shown + K) - K, 0.0, 1.0);
+    } else {
+        changed = ToLinear(texelFetch(model_tex, p, 0).rgb);
+    }
+    imageStore(out_image, p, vec4(ToDisplay(mix(before, changed, strength)), original.a));
+}

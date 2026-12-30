@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ps4_perf_stats.h"
 #include "ps4_frame_trace.h"
+#include "video_core/order_frame_stalls.h"
+#include "../../src/runtime_stall.h"
 
 #include <chrono>
 #include <atomic>
@@ -17,6 +19,15 @@
 #include <psapi.h>
 #endif
 
+extern "C" uint64_t order_stall_clock() {
+    return OrderStalls::Now();
+}
+extern "C" void order_stall_complete(StallSource source, uint64_t start) {
+    using namespace OrderStalls;
+    constexpr std::array mapping{Pad, Video, Audio, AudioPace, PadWorker};
+    totals.Complete(mapping[source], Now() - start);
+}
+
 namespace Ps4PerfStats {
 
 namespace {
@@ -27,9 +38,64 @@ PresentationCounter guest_output;
 std::once_flag started;
 std::atomic<unsigned> requested_items{DefaultItems};
 
+// stdout and stderr share one inherited file handle on Windows. The CRT may
+// split formatted unbuffered writes into individual characters. Submit a
+// complete line in one operation, even while a different thread prints stats.
+inline bool LogLine(const std::string& fields) {
+    const auto line = "\n" + fields + "\n";
+#ifdef _WIN32
+    DWORD written{};
+    return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line.data(), static_cast<DWORD>(line.size()),
+                     &written, nullptr) && written == line.size();
+#else
+    return std::fwrite(line.data(), 1, line.size(), stdout) == line.size();
+#endif
+}
+
+// Format and write stalls away from presentation, even when frame capture is off.
+struct StallSink {
+    std::unique_ptr<TraceFile> file;
+    bool first = true;
+
+    bool Write(std::span<const OrderStalls::Row> rows) {
+        if (first) {
+            first = false;
+            const auto header = OrderStalls::Header();
+            if (!LogLine("FrameStallColumns " + header)) return false;
+            const auto path = std::getenv("ORDER1886_STALL_CSV");
+            if (path && *path) {
+                file = std::make_unique<TraceFile>();
+                if (!file->Open(path) || !file->Write(header + "\n")) return false;
+            }
+        }
+        for (const auto& row : rows) {
+            const auto text = OrderStalls::Format(row);
+            if (!LogLine("FrameStall " + text) || (file && !file->Write(text + "\n"))) return false;
+        }
+        return true;
+    }
+    bool Close() noexcept { return !file || file->Close(); }
+};
+
+// Guest exit runs atexit while callbacks can still be using the queues.
+// Shut down the writers explicitly but retain both recorders until process teardown.
+RecordingGate& Admission() {
+    static auto* gate = new RecordingGate;
+    return *gate;
+}
+
+auto& Stalls() {
+    static auto* queue = new TraceQueue<OrderStalls::Row, 256, 1>;
+    return *queue;
+}
+
+void WriteStall(const OrderStalls::Row& row) {
+    Stalls().Record(row);
+}
+
 FrameTrace& Trace() {
-    static FrameTrace trace(std::getenv("ORDER1886_FRAME_TRACE"));
-    return trace;
+    static auto* trace = new FrameTrace(std::getenv("ORDER1886_FRAME_TRACE"));
+    return *trace;
 }
 
 #ifdef _WIN32
@@ -148,6 +214,40 @@ void Run(const Vulkan::Instance* instance) {
 
 } // namespace
 
+void StartRecording() {
+    // The swap thread must never pay even the initial file creation cost.
+    (void)Admission();
+    auto& trace = Trace();
+    if (trace.Requested()) {
+        LogLine("Frame trace: asynchronous writer requested");
+        LogLine("FrameStall coverage: wall>50ms or pipeline_driver_ns>0");
+    }
+    try {
+        Stalls().Start(StallSink{});
+    } catch (const std::exception&) {
+        LogLine("FrameStall CSV writer startup failed");
+    }
+    std::atexit(StopRecording);
+}
+
+void StopRecording() {
+    static std::once_flag closed;
+    std::call_once(closed, [] {
+        auto& trace = Trace();
+        if (!Admission().Close()) std::_Exit(23);
+        const bool frames_done = trace.Shutdown();
+        // Never write a fallback to a stalled output handle. The missing completion
+        // marker invalidates the run. Do not flush that handle again on the exit path.
+        if (!Stalls().Shutdown()) {
+            if (Stalls().TimedOut()) std::_Exit(23);
+            LogLine("FrameStall CSV writer incomplete");
+        } else if (trace.Requested()) {
+            LogLine(frames_done ? "Frame trace: asynchronous writer complete"
+                                : "Frame trace: incomplete timing evidence");
+        }
+    });
+}
+
 void Start(const Vulkan::Instance& instance, unsigned items) {
     requested_items.store(items, std::memory_order_relaxed);
     // ponytail: never joined; a thread that ended while the game ran crashed in ntdll
@@ -158,13 +258,20 @@ void Start(const Vulkan::Instance& instance, unsigned items) {
 void OnGuestFlip(uint64_t render_serial, uint64_t buffer_address, bool blank) {
     const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now().time_since_epoch()).count();
-    std::scoped_lock lock{mutex};
-    guest_output.Present(uint64_t(now_ns), false);
-    Trace().Record("guest_flip", uint64_t(now_ns), render_serial, buffer_address, blank);
+    Admission().Run([&] {
+        static OrderStalls::Recorder recorder;
+        recorder.Flip(uint64_t(now_ns), render_serial, blank, OrderStalls::totals, WriteStall);
+        std::scoped_lock lock{mutex};
+        guest_output.Present(uint64_t(now_ns), false);
+        Trace().Record("guest_flip", uint64_t(now_ns), render_serial, buffer_address, blank);
+    });
 }
 
 void OnHostPresented(uint64_t timestamp_ns, bool loading) {
-    Trace().Record("host_present", timestamp_ns, 0, 0, loading);
+    Admission().Run([&] {
+        if (loading) OrderStalls::totals.loads.fetch_add(1, std::memory_order_relaxed);
+        Trace().Record("host_present", timestamp_ns, 0, 0, loading);
+    });
 }
 
 Sample Latest() {
@@ -180,3 +287,8 @@ Sample Latest() {
 }
 
 } // namespace Ps4PerfStats
+
+extern "C" void order_pad_delay(const char* what, uint64_t start, uint64_t elapsed) {
+    Ps4PerfStats::LogLine(std::string("PadDelay op=") + what + " start_ns=" + std::to_string(start) +
+            " elapsed_ns=" + std::to_string(elapsed));
+}

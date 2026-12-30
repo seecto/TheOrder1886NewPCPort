@@ -5,6 +5,7 @@
 #include "shader_recompiler/backend/spirv/spirv_emit_context.h"
 #include "shader_recompiler/ir/debug_print.h"
 #include "shader_recompiler/ir/microinstruction.h"
+#include "shader_recompiler/order_geometry_capture.h"
 
 namespace Shader::Backend::SPIRV {
 
@@ -186,7 +187,57 @@ static void EmitFragmentMotion(EmitContext& ctx) {
                     ctx.OpSelect(f32_type, front, dy, zero), valid, depth}));
 }
 
+// Store-only diagnostic. Header and output arrays survive through the consuming fence.
+static void EmitGeometryCapture(EmitContext& ctx) {
+    const auto& buffer = ctx.buffers[ctx.geometry_capture_index].Alias(EmitContext::PointerType::U32);
+    const auto load = [&](u32 word) {
+        return ctx.OpLoad(ctx.U32[1], ctx.OpAccessChain(buffer.pointer_type, buffer.id,
+                            ctx.u32_zero_value, ctx.ConstU32(word)));
+    };
+    const auto address = [&](u32 low) {
+        return ctx.OpBitcast(ctx.U64, ctx.OpCompositeConstruct(ctx.U32[2],
+                                                              load(low), load(low + 1)));
+    };
+    const Id vertices = load(5), instances = load(7), token = load(8), slots = load(11);
+    const Id vertex = ctx.OpISub(ctx.U32[1], ctx.OpLoad(ctx.U32[1], ctx.vertex_index), load(4));
+    const Id instance = ctx.OpISub(ctx.U32[1], ctx.OpLoad(ctx.U32[1], ctx.instance_id), load(6));
+    const Id slot = ctx.OpIAdd(ctx.U32[1], vertex, ctx.OpIMul(ctx.U32[1], instance, vertices));
+    const auto both = [&](Id a, Id b) { return ctx.OpLogicalAnd(ctx.U1[1], a, b); };
+    const Id valid = both(both(ctx.OpIEqual(ctx.U1[1], load(9), ctx.ConstU32(GeometryCapture::Abi)),
+                               ctx.OpIEqual(ctx.U1[1], load(10), ctx.u32_one_value)),
+        both(both(ctx.OpULessThan(ctx.U1[1], vertex, vertices),
+                  ctx.OpULessThan(ctx.U1[1], instance, instances)),
+             both(ctx.OpULessThan(ctx.U1[1], slot, slots),
+                  ctx.OpINotEqual(ctx.U1[1], token, ctx.u32_zero_value))));
+    const Id body = ctx.OpLabel(), merge = ctx.OpLabel();
+    ctx.OpSelectionMerge(merge, spv::SelectionControlMask::MaskNone);
+    ctx.OpBranchConditional(valid, body, merge);
+    ctx.AddLabel(body);
+    const Id position = ctx.OpLoad(ctx.F32[4], ctx.output_position);
+    const Id pointer = ctx.TypePointer(spv::StorageClass::PhysicalStorageBuffer, ctx.U32[1]);
+    const Id scope = ctx.ConstU32(static_cast<u32>(spv::Scope::Device));
+    const Id offset = ctx.OpUConvert(ctx.U64, slot);
+    const Id base = ctx.OpIAdd(ctx.U64, address(0),
+                              ctx.OpIMul(ctx.U64, offset, ctx.Constant(ctx.U64, u64{16})));
+    for (u32 component = 0; component != 4; ++component) {
+        const Id ptr = ctx.OpConvertUToPtr(pointer, ctx.OpIAdd(ctx.U64, base,
+                                            ctx.Constant(ctx.U64, u64(component * 4))));
+        ctx.OpAtomicExchange(ctx.U32[1], ptr, scope, ctx.u32_zero_value,
+            ctx.OpBitcast(ctx.U32[1], ctx.OpCompositeExtract(ctx.F32[1], position, component)));
+    }
+    // Token is not completion: transfer dependency and completed timeline remain mandatory.
+    const Id token_ptr = ctx.OpConvertUToPtr(pointer, ctx.OpIAdd(ctx.U64, address(2),
+        ctx.OpIMul(ctx.U64, offset, ctx.Constant(ctx.U64, u64{4}))));
+    ctx.OpAtomicExchange(ctx.U32[1], token_ptr, scope, ctx.u32_zero_value, token);
+    ctx.OpBranch(merge);
+    ctx.AddLabel(merge);
+}
+
 void EmitEpilogue(EmitContext& ctx) {
+    if (ctx.hw_stage == HwStage::Vertex && ctx.runtime_info.hw.vs.geometry_capture &&
+        ctx.geometry_capture_index != ~0u) {
+        EmitGeometryCapture(ctx);
+    }
     if (Sirit::ValidId(ctx.motion_out_cur)) {
         EmitVertexMotion(ctx);
     }

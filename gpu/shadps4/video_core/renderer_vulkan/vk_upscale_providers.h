@@ -9,7 +9,10 @@
 #include <string_view>
 #include <vector>
 #include <vulkan/vulkan.h>
+#include "order1886_fg.h"
+#include "order1886_nr.h"
 #include "order1886_upscale.h"
+#include "order1886_warp.h"
 
 namespace Vulkan {
 
@@ -24,10 +27,26 @@ struct UpscaleProvider {
     std::string name, version;
     std::string reason; ///< why it is unavailable; empty when available
     OrderUpscaleProviderApi api{};
+    OrderUpscalePrepare prepare{}; ///< optional create-only export, outside ABI1 table
+    /// Optional neural rendering exports (shim/order1886_nr.h), of the DLSS provider only.
+    OrderNrCreate nr_create{};
+    OrderNrDispatch nr_dispatch{};
+    OrderNrDestroy nr_destroy{};
+    OrderNrProvider nr_provider{}; ///< null with a provider DLL that has one route only
+    /// Optional frame generation exports (shim/order1886_fg.h): DLSS-G of the DLSS provider,
+    /// FSR 3 frame interpolation of the FSR 3 provider.
+    OrderFgCreate fg_create{};
+    OrderFgDispatch fg_dispatch{};
+    OrderFgDestroy fg_destroy{};
+    /// Optional frame warp exports (shim/order1886_warp.h), of the DLSS provider only.
+    OrderWarpCreate warp_create{};
+    OrderWarpDispatch warp_dispatch{};
+    OrderWarpDestroy warp_destroy{};
     /// Extensions it asked for and whether every one was enabled. Only the provider the launcher
     /// selected gets its extensions: they change the instance and device for every other path.
     std::vector<std::string> instance_extensions, device_extensions;
     bool instance_extensions_enabled = false, device_extensions_enabled = false;
+    bool rejected_by_device = false; ///< the device could not be created with its extensions
 };
 
 /// Before the Vulkan instance exists: the instance extensions the selected provider needs and
@@ -39,6 +58,10 @@ std::vector<const char*> SelectedProviderInstanceExtensions(
 /// `enable`, which returns whether the device offers it.
 void EnableSelectedProviderDeviceExtensions(VkInstance instance, VkPhysicalDevice physical,
                                             const std::function<bool(std::string_view)>& enable);
+
+/// The device could not be created with the selected provider's extensions: it stays unavailable
+/// and the device is created without them.
+void RejectSelectedProviderDeviceExtensions();
 
 /// Loads and checks every known provider once, logs one line each, and returns them.
 std::span<const UpscaleProvider> DetectUpscaleProviders(const Instance& instance);

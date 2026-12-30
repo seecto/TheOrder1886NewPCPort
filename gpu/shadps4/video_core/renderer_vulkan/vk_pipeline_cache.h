@@ -38,6 +38,7 @@ struct Info;
 }
 
 namespace Vulkan {
+namespace RecipeBackground { class WorkGate; }
 
 class Instance;
 class Scheduler;
@@ -51,6 +52,7 @@ struct Program {
         Shader::StageSpecialization spec;
         std::unique_ptr<Shader::Info> info;
         std::unique_ptr<Shader::Info> info_template;
+        u64 variant_hash{};
     };
     static constexpr size_t MaxPermutations = 8;
     using ModuleList = boost::container::small_vector<Module, MaxPermutations>;
@@ -70,18 +72,18 @@ struct Program {
         : info{stage, l_stage, params} {}
 
     void AddPermut(vk::ShaderModule module, Shader::StageSpecialization&& spec,
-                   std::unique_ptr<Shader::Info> effective_info) {
+                   std::unique_ptr<Shader::Info> effective_info, u64 variant_hash) {
         auto snapshot = std::make_unique<Shader::Info>(*effective_info);
         snapshot->user_data = {};
-        modules.emplace_back(module, std::move(spec), std::move(effective_info), std::move(snapshot));
+        modules.emplace_back(module, std::move(spec), std::move(effective_info), std::move(snapshot), variant_hash);
     }
 
     void InsertPermut(vk::ShaderModule module, Shader::StageSpecialization&& spec,
-                      size_t perm_idx, std::unique_ptr<Shader::Info> effective_info) {
+                      size_t perm_idx, std::unique_ptr<Shader::Info> effective_info, u64 variant_hash) {
         modules.resize(std::max(modules.size(), perm_idx + 1)); // <-- beware of realloc
         auto snapshot = std::make_unique<Shader::Info>(*effective_info);
         snapshot->user_data = {};
-        modules[perm_idx] = {module, std::move(spec), std::move(effective_info), std::move(snapshot)};
+        modules[perm_idx] = {module, std::move(spec), std::move(effective_info), std::move(snapshot), variant_hash};
     }
 };
 
@@ -141,16 +143,23 @@ public:
     /// Loads the pipelines of earlier sessions. called by the presenter once the window
     /// can show a loading screen; `progress(done, total)` follows the pipelines read.
     void WarmUp(const std::function<void(u32 done, u32 total)>& progress = {});
+    bool WarmUpLevel(std::string_view level, const std::function<void(u32, u32)>& progress = {});
     /// the same load on low-priority threads while the game runs; the GPU thread takes
     /// the results a few at a time (PumpWarmUp). False when it cannot (zip archive store).
-    bool StartBackgroundWarmUp();
+    bool StartBackgroundWarmUp(bool recipe = false);
+    /// Build the level recipes from the game's own programs and the shipped table, or (with
+    /// `export_blobs`) make that table's records from a recorded store. order_shader_rebuild.cpp.
+    void RebuildShaders(const char* work, const char* export_blobs,
+                        const std::function<void(u32, u32)>& progress);
+
     void StartOnDemand();
     void Sync();
     void ReportCompilerStats();
 
     bool LoadComputePipeline(Serialization::Archive& ar);
     bool LoadGraphicsPipeline(Serialization::Archive& ar);
-    bool LoadPipelineStage(Serialization::Archive& ar, size_t stage);
+    bool LoadPipelineStage(Serialization::Archive& ar, size_t stage, u64 expected_hash,
+                           bool compute = false);
 
     const GraphicsPipeline* GetGraphicsPipeline(const DrawIndirectParams params = {},
                                                 const PreparedDraw* prepared = nullptr);
@@ -197,10 +206,18 @@ private:
     bool CheckCacheProfile();
     struct BackgroundWarmup;
     struct WarmStage;
-    void ReadWarmEntry(BackgroundWarmup& warm, std::vector<u8>&& data);
+    void ReadWarmEntry(BackgroundWarmup& warm, std::vector<u8>&& data,
+                       std::string_view expected = {});
     bool MergeWarmStage(WarmStage& stage);
+    void PublishWarmResults(BackgroundWarmup& warm, bool drain);
     void PumpWarmUp();
+    void WarmUpImpl(const std::function<void(u32, u32)>& progress, bool verify_profile);
     void StopWarmUp();
+    void StartRecipeBackgroundWarmUp();
+    void FinishRecipeWarmupWorkers();
+    void JoinRecipePipeline(const GraphicsPipelineKey& key);
+    void JoinRecipePipeline(const ComputePipelineKey& key);
+    void JoinRecipePipeline(std::string name, bool available);
     bool AsyncCompilation() const;
     bool RefreshGraphicsKey(PipelineSelection& sel);
     bool RefreshGraphicsStages(PipelineSelection& sel);
@@ -212,7 +229,7 @@ private:
                                                    std::string_view ext);
     vk::ShaderModule CompileModule(Shader::Info& info, Shader::RuntimeInfo& runtime_info,
                                    const std::span<const u32>& code, size_t perm_idx,
-                                   Shader::Backend::Bindings& binding);
+                                   Shader::Backend::Bindings& binding, std::vector<u32>& binary);
     const Shader::RuntimeInfo& BuildRuntimeInfo(PipelineSelection& sel, Shader::HwStage stage,
                                                 Shader::SwStage l_stage);
 
@@ -241,6 +258,8 @@ private:
     std::vector<std::pair<ComputePipelineKey, std::unique_ptr<ComputePipeline>>> warmup_compute;
     /// StartBackgroundWarmUp state; owned here, deleted by StopWarmUp.
     BackgroundWarmup* background = nullptr;
+    WarmupPool* parked_recipe_pool = nullptr; // terminal teardown in serialization.cpp
+    std::shared_ptr<RecipeBackground::WorkGate> recipe_exit;
     tsl::robin_map<GraphicsPipelineKey, std::shared_ptr<AsyncGraphicsCompilation>> pending_graphics;
     tsl::robin_map<size_t, std::unique_ptr<Program>> program_cache;
     std::vector<Program*> pending_programs;

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2025 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/order_frame_stalls.h"
 #include <thread>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <unordered_map>
 #ifndef _WIN32
 #include <dlfcn.h>
@@ -21,11 +23,55 @@
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_wait_watchdog.h"
 #include "ps4_threads.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace Vulkan {
 
 std::mutex Scheduler::submit_mutex;
+
+namespace {
+bool TraceSubmissionTimes() {
+    static const bool enabled = [] {
+        const auto* path = std::getenv("ORDER1886_STAGE_TRACE");
+        return path && *path;
+    }();
+    return enabled;
+}
+
+// Only report slow submits. The copy pool can also be drained outside submit,
+// so its independent spans must be intersected with these, never added to them.
+struct SubmissionSample {
+    using Tick = OrderStalls::Tick;
+    bool active{TraceSubmissionTimes()};
+    Tick begin{active ? OrderStalls::Now() : 0};
+    Tick drain{}, lock{}, sync{}, copies{}, end{}, submit{}, refresh{}, pending{};
+    void Mark(Tick& at) const {
+        if (active) at = OrderStalls::Now();
+    }
+    void Report() const {
+        if (!active || pending - begin < 500'000) return;
+        std::printf("Submit phases: begin=%llu drain=%llu lock=%llu sync=%llu copies=%llu "
+                    "end=%llu submit=%llu refresh=%llu pending=%llu\n",
+                    (unsigned long long)begin, (unsigned long long)drain,
+                    (unsigned long long)lock, (unsigned long long)sync,
+                    (unsigned long long)copies, (unsigned long long)end,
+                    (unsigned long long)submit, (unsigned long long)refresh,
+                    (unsigned long long)pending);
+    }
+    ~SubmissionSample() {
+        // Declared before submit_mutex is acquired. Do not log under that lock.
+        if (pending) Report();
+    }
+};
+} // namespace
 
 Scheduler::Scheduler(const Instance& instance, bool threaded_recording)
     : instance{instance}, work_semaphore{instance}, command_pool{instance, &work_semaphore} {
@@ -103,11 +149,17 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     }
 
     const auto& db = render_state.depth_stencil_attachment;
+    // A read-only attachment is left alone; storing it would be a write.
+    const bool read_only = (db.image_layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+                            db.image_layout == vk::ImageLayout::eDepthReadOnlyOptimal) &&
+                           !db.depth_clear && !db.stencil_clear;
+    const auto depth_store =
+        read_only ? vk::AttachmentStoreOp::eNone : vk::AttachmentStoreOp::eStore;
     const vk::RenderingAttachmentInfo depth_attachment = {
         .imageView = db.image_view,
         .imageLayout = db.image_layout,
         .loadOp = db.depth_clear ? vk::AttachmentLoadOp::eClear : vk::AttachmentLoadOp::eLoad,
-        .storeOp = vk::AttachmentStoreOp::eStore,
+        .storeOp = depth_store,
         .clearValue =
             vk::ClearValue{.depthStencil = vk::ClearDepthStencilValue{.depth = std::bit_cast<float>(
                                                                           db.clear_value[0])}},
@@ -116,7 +168,7 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
         .imageView = db.image_view,
         .imageLayout = db.image_layout,
         .loadOp = db.stencil_clear ? vk::AttachmentLoadOp::eClear : vk::AttachmentLoadOp::eLoad,
-        .storeOp = vk::AttachmentStoreOp::eStore,
+        .storeOp = depth_store,
         .clearValue = vk::ClearValue{.depthStencil =
                                          vk::ClearDepthStencilValue{.stencil = db.clear_value[1]}},
     };
@@ -158,12 +210,59 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     });
 }
 
+#ifdef _WIN32
+namespace {
+
+/// ORDER1886_PASS_BREAKS=1: who ends the render passes of half size and up,
+/// as image offsets of the calling frames, every 6000 breaks.
+void TracePassBreak(const RenderState& state) {
+    static const bool enabled = [] {
+        const char* env = std::getenv("ORDER1886_PASS_BREAKS");
+        return env && env[0] != '0';
+    }();
+    if (!enabled || state.num_color_attachments < 1 || state.width < 1920) {
+        return;
+    }
+    static std::mutex mutex;
+    static std::map<std::array<void*, 7>, u64> callers; // the stack, then the target size
+    static u64 calls;
+    std::array<void*, 7> frames{};
+    RtlCaptureStackBackTrace(2, 6, frames.data(), nullptr);
+    frames[6] = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) +
+                                        state.width * 16ull + state.num_color_attachments);
+    std::scoped_lock lk{mutex};
+    ++callers[frames];
+    if (++calls % 6000) {
+        return;
+    }
+    std::vector<std::pair<u64, std::array<void*, 7>>> top;
+    for (const auto& [stack, count] : callers) {
+        top.emplace_back(count, stack);
+    }
+    std::ranges::sort(top, std::greater{});
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    for (size_t i = 0; i < std::min<size_t>(top.size(), 16); ++i) {
+        std::printf("Pass break: %llu x", static_cast<unsigned long long>(top[i].first));
+        for (void* frame : top[i].second) {
+            std::printf(" %llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frame) - base));
+        }
+        std::printf("\n");
+    }
+    callers.clear();
+}
+
+} // namespace
+#endif
+
 void Scheduler::EndRendering() {
     DrainDrawPipe();
     if (!is_rendering) {
         return;
     }
     is_rendering = false;
+#ifdef _WIN32
+    TracePassBreak(render_state);
+#endif
     Record([](vk::CommandBuffer cmdbuf) {
         cmdbuf.endRendering();
         if (FullBarriers()) {
@@ -245,6 +344,7 @@ void Scheduler::WaitDeferredSignals() {
         Ps4Toggle::Disabled(Ps4Toggle::OrderedGuestWrites)) {
         return;
     }
+    OrderStalls::Scope stall_timer{OrderStalls::HostCopy};
     Ps4Stats::WaitTimer timer{Ps4Stats::host_copies_wait_ns};
     KickRecording(true);
     for (unsigned spins = 0; deferred_signals_done->load(std::memory_order_acquire) < issued;) {
@@ -256,6 +356,7 @@ void Scheduler::WaitDeferredSignals() {
 
 void Scheduler::WaitHostCopies() {
     if (host_copies_done.load(std::memory_order_acquire) < host_copies_issued) {
+        OrderStalls::Scope stall_timer{OrderStalls::HostCopy};
         Ps4Stats::WaitTimer timer{Ps4Stats::host_copies_wait_ns};
         Ps4Stats::host_copy_waits.fetch_add(1, std::memory_order_relaxed);
         KickRecording(true);
@@ -264,6 +365,7 @@ void Scheduler::WaitHostCopies() {
             Ps4Threads::Backoff(spins);
         }
     }
+    Ps4Stats::Timer copy_timer{Ps4Stats::t_host_wait};
     Ps4Stats::WaitTimer timer{Ps4Stats::copy_threads_wait_ns};
     Ps4Copy::WaitAsync();
 }
@@ -394,9 +496,10 @@ void Scheduler::Wait(u64 tick, std::source_location caller, u64 submit_ns) {
         SubmitInfo info{};
         Flush(info);
     }
+    OrderStalls::Scope stall_timer{OrderStalls::TickWait};
     Ps4Stats::WaitTimer timer{Ps4Stats::tick_wait_ns};
     const auto submitted = diagnose ? std::chrono::steady_clock::now() : start;
-    work_semaphore.Wait(tick);
+    work_semaphore.Wait(tick, caller);
     if (diagnose) {
         const auto completed = std::chrono::steady_clock::now();
         WaitDiagnostics::Get().Add(caller.file_name(), caller.line(),
@@ -451,8 +554,11 @@ void Scheduler::AllocateWorkerCommandBuffers() {
 }
 
 void Scheduler::SubmitExecution(SubmitInfo& info) {
+    SubmissionSample timing;
     DrainDrawPipe(); // before the lock: the draw recording thread may need it
+    timing.Mark(timing.drain);
     std::scoped_lock lk{submit_mutex};
+    timing.Mark(timing.lock);
     const u64 signal_value = work_semaphore.NextTick();
 
 #if TRACY_GPU_ENABLED
@@ -473,8 +579,10 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         profiler->Mark(0x5B317ull, [] { return std::string{"(between submissions: GPU idle)"}; });
     }
     SyncRecording();
+    timing.Mark(timing.sync);
     // Guest memory copies into staging read by this submission (copy threads).
     WaitHostCopies();
+    timing.Mark(timing.copies);
     Check(current_cmdbuf.end());
 
     const vk::Semaphore timeline = work_semaphore.Handle();
@@ -510,14 +618,27 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     };
 
     ImGui::Core::TextureManager::Submit();
-    auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    timing.Mark(timing.end);
+    WaitWatchdog::Event submit{.operation = "graphics queue submit",
+        .queue = instance.GetGraphicsQueue(), .object = WaitWatchdog::HandleValue(work_semaphore.Handle()),
+        .target = signal_value, .observed = work_semaphore.KnownGpuTick()};
+    const auto submit_result = WaitWatchdog::Observe(
+        submit, [&] { return submit.queue.submit(submit_info, info.fence); });
+    timing.Mark(timing.submit);
+    if (submit_result != vk::Result::eSuccess) {
+        submit.result = submit_result;
+        WaitWatchdog::Fail(submit, [&] {
+            instance.ReportDeviceFault(submit_result, "graphics queue submit");
+        });
+    }
 
     work_semaphore.Refresh();
     AllocateWorkerCommandBuffers();
+    timing.Mark(timing.refresh);
 
     // Apply pending operations
     PopPendingOperations();
+    timing.Mark(timing.pending);
 }
 
 void Scheduler::PriorityPendingOpsThread(std::stop_token stoken) {

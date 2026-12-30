@@ -70,6 +70,7 @@ vk::ResultValue<vk::SwapchainKHR> CreateSwapchain(vk::Device device,
     // and may take exclusive full-screen for a window that covers the display, so a borderless
     // window behaved like Fullscreen (#121).
     const vk::SurfaceFullScreenExclusiveInfoEXT exclusive = {
+        .pNext = const_cast<void*>(info.pNext),
         .fullScreenExclusive = vk::FullScreenExclusiveEXT::eDisallowed,
     };
     if (forbid_exclusive) {
@@ -214,9 +215,9 @@ std::vector<const char*> GetInstanceExtensions(Frontend::WindowSystemType window
         break;
     }
 
-    if (window_type != Frontend::WindowSystemType::Headless) {
-        extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-    }
+    // Instance::CreateDevice also enables VK_KHR_swapchain for headless controls;
+    // its instance dependency is required even when no surface is created.
+    extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
 
     if (EmulatorSettings.IsHdrAllowed()) {
         extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);

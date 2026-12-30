@@ -9,12 +9,16 @@
 #include <vector>
 
 #include "common/types.h"
+#include "video_core/renderer_vulkan/vk_common.h"
 
 namespace VideoCore {
 struct ImageInfo;
 }
 
 namespace Vulkan {
+
+class Instance;
+class Scheduler;
 
 class FrameCapture {
 public:
@@ -51,6 +55,26 @@ public:
     static void Request();
     /// What the last request did, for the menu: empty, "Capturing...", the file or an error.
     static std::string LastResult();
+
+    /// ORDER1886_FRAME_AUDIT=<existing dir> (black and partial frames, VDX-008/013/014): the
+    /// passes and host clears of every frame to <dir>/census.txt and small copies of the scene
+    /// colour and of the presented image to <dir>/thumbs.bin.
+    static const char* AuditDir();
+    static bool Audit() {
+        return AuditDir() != nullptr;
+    }
+    /// A one-frame capture, which may turn off rendering shortcuts. The audit must not.
+    static bool Exact() {
+        return Active() && !Audit();
+    }
+    static void AuditNote(std::string text);
+    /// GPU thread, once per presented frame: ends the audit frame.
+    static void AuditFrame();
+    /// `image` in General or TransferSrc layout; copied when the GPU reaches `cmdbuf`.
+    static void AuditThumb(const Instance& instance, Scheduler& scheduler, vk::CommandBuffer cmdbuf,
+                           vk::Image image, vk::ImageLayout layout, u32 width, u32 height,
+                           vk::Format format, const char* stage);
+    static u64 AuditNumber();
 
 private:
     enum : u32 { Idle, Armed, Recording };

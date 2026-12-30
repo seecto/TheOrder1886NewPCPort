@@ -92,13 +92,16 @@ try {
         throw 'order1886_fsr3.dll is missing next to the runtime; build it with build.sh first.'
     }
     Copy-Item -LiteralPath $provider -Destination (Join-Path $runtimeBin 'order1886_fsr3.dll')
-    # NVIDIA DLAA (#11): the MSVC-built bridge and NVIDIA's runtime, when gpu/dlss_bridge/build.ps1
-    # staged them beside the runtime. Both or neither: the bridge cannot work without the runtime.
+    # NVIDIA DLAA (#11): the MSVC-built bridge, its openNR caller and NVIDIA's runtime, when
+    # gpu/dlss_bridge/build.ps1 staged them beside the runtime. All or none: the bridge cannot work
+    # without the runtime, nor openNR without the caller.
     $runtimeDir = Split-Path -Parent $runtimePath
-    $dlss = @('order1886_dlss.dll', 'nvngx_dlss.dll') | ForEach-Object { Join-Path $runtimeDir $_ }
+    $dlss = @('order1886_dlss.dll', 'order1886_nvngx.dll', 'nvngx_dlss.dll') | ForEach-Object { Join-Path $runtimeDir $_ }
     $present = @($dlss | Where-Object { Test-Path -LiteralPath $_ })
-    if ($present.Count -eq 1) { throw 'Only one of order1886_dlss.dll and nvngx_dlss.dll is next to the runtime.' }
-    if ($present.Count -eq 2) {
+    if ($present.Count -and $present.Count -ne $dlss.Count) {
+        throw 'order1886_dlss.dll, order1886_nvngx.dll and nvngx_dlss.dll are needed together next to the runtime.'
+    }
+    if ($present.Count) {
         $nvidiaLicense = Join-Path $runtimeDir 'NVIDIA-DLSS-LICENSE.txt'
         if (-not (Test-Path -LiteralPath $nvidiaLicense)) { throw 'NVIDIA-DLSS-LICENSE.txt must accompany nvngx_dlss.dll.' }
         $dlss | ForEach-Object { Copy-Item -LiteralPath $_ -Destination $runtimeBin }
@@ -144,7 +147,7 @@ foreach ($name in @('logo-horizontal.png', 'logo-stacked.png', 'app-icon.png', '
         'launcher-art.jpg', 'launcher-art.txt')) {
     Copy-Item -LiteralPath (Join-Path "$projectRoot/launcher/order1886" $name) -Destination $artwork
 }
-Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination $destination
+Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE.GPL-2.0') -Destination (Join-Path $destination 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README-Order1886.txt') -Destination $destination
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'QUICKSTART-Order1886.txt') -Destination (Join-Path $destination 'QUICKSTART.txt')
 $noticeRoot = Join-Path $destination 'notices'
@@ -156,8 +159,8 @@ if ($LASTEXITCODE) { throw 'Python notices generation failed.' }
 # The worker that the Go launcher drives over stdio.
 $scriptData = Join-Path $stage 'scripts'
 New-Item -ItemType Directory -Force -Path $scriptData | Out-Null
-foreach ($name in @('prepare.py','link_modules.py','link_libc.py','save_backup.py',
-        'order1886_frame_rate.py','order1886_display.py','order1886_resolution.py','order1886_post_effects.py','order1886_cache.py',
+foreach ($name in @('prepare.py','link_modules.py','link_libc.py','save_backup.py','guest_memory.py',
+        'order1886_frame_rate.py','order1886_display.py','order1886_resolution.py','order1886_shadows.py','order1886_post_effects.py','order1886_cache.py',
         'order1886_steam.py','order1886_mods.py','order1886_trophy_history.py','order1886_trophy_text.py','order1886_input.py',
         # performance.report reads the recorded CSV through the shared frame-trace parser.
         'order1886_frame_trace.py','order1886_perf_report.py',

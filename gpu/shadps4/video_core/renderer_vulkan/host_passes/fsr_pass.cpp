@@ -1,11 +1,17 @@
 //  SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstddef>
+#include <cstring>
+
+#include "../../../../../third_party/nis/NIS_Config.h"
 #include "ps4_graphics.h"
 #include "common/assert.h"
 #include "core/emulator_settings.h"
+#include "video_core/host_shaders/cas_sharpen_comp.h"
 #include "video_core/host_shaders/fsr_easu_comp.h"
 #include "video_core/host_shaders/fsr_rcas_comp.h"
+#include "video_core/host_shaders/nis_sharpen_comp.h"
 #include "video_core/renderer_vulkan/host_passes/fsr_pass.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
@@ -14,6 +20,7 @@
 #include "core/debug_state.h"
 #include "video_core/host_shaders/fsr/ffx_a.h"
 #include "video_core/host_shaders/fsr/ffx_fsr1.h"
+#include "../../../../../third_party/cas/ffx_cas.h"
 
 typedef u32 uvec4[4];
 
@@ -24,6 +31,24 @@ struct FSRConstants {
     uvec4 Const3;
     uvec4 Sample;
 };
+
+// Push constants of nis_sharpen.comp: NISConfig up to its reserved tail, then the HDR switch.
+struct NisConstants {
+    u8 config[offsetof(NISConfig, reserved1) + sizeof(float)];
+    u32 square_output;
+    u32 linear_input;
+};
+static_assert(sizeof(NisConstants) <= 128);
+
+// Push constants of cas_sharpen.comp; it shares the FSR pipeline layout.
+struct CasConstants {
+    uvec4 const0;
+    uvec4 const1;
+    u32 width, height;
+    u32 srgb_input;
+    u32 square_input;
+};
+static_assert(sizeof(CasConstants) <= sizeof(FSRConstants));
 
 namespace Vulkan::HostPasses {
 
@@ -117,6 +142,51 @@ void FsrPass::Create(vk::Device device, VmaAllocator allocator, u32 num_images) 
     rcas_pipeline =
         Check<"fsp rcas compute pipelines">(device.createComputePipelineUnique({}, rcas_pinfo));
     SetObjectName(device, rcas_pipeline.get(), "fsr rcas pipeline");
+
+    const auto& cs_cas_module = CompileSPV(CAS_SHARPEN_COMP, device);
+    ASSERT(cs_cas_module);
+    SetObjectName(device, cs_cas_module, "cas_sharpen.comp");
+    const vk::ComputePipelineCreateInfo cas_pinfo{
+        .stage{
+            .stage = vk::ShaderStageFlagBits::eCompute,
+            .module = cs_cas_module,
+            .pName = "main",
+        },
+        .layout = pipeline_layout.get(),
+    };
+    cas_pipeline =
+        Check<"cas compute pipeline">(device.createComputePipelineUnique({}, cas_pinfo));
+    SetObjectName(device, cas_pipeline.get(), "cas sharpen pipeline");
+    device.destroyShaderModule(cs_cas_module);
+
+    const vk::PushConstantRange nis_push_constants{
+        .stageFlags = vk::ShaderStageFlagBits::eCompute,
+        .offset = 0,
+        .size = sizeof(NisConstants),
+    };
+    nis_pipeline_layout = Check<"nis pipeline layout">(device.createPipelineLayoutUnique({
+        .setLayoutCount = 1,
+        .pSetLayouts = &descriptor_set_layout.get(),
+        .pushConstantRangeCount = 1,
+        .pPushConstantRanges = &nis_push_constants,
+    }));
+    SetObjectName(device, nis_pipeline_layout.get(), "nis pipeline layout");
+
+    const auto& cs_nis_module = CompileSPV(NIS_SHARPEN_COMP, device);
+    ASSERT(cs_nis_module);
+    SetObjectName(device, cs_nis_module, "nis_sharpen.comp");
+    const vk::ComputePipelineCreateInfo nis_pinfo{
+        .stage{
+            .stage = vk::ShaderStageFlagBits::eCompute,
+            .module = cs_nis_module,
+            .pName = "main",
+        },
+        .layout = nis_pipeline_layout.get(),
+    };
+    nis_pipeline =
+        Check<"nis compute pipeline">(device.createComputePipelineUnique({}, nis_pinfo));
+    SetObjectName(device, nis_pipeline.get(), "nis sharpen pipeline");
+    device.destroyShaderModule(cs_nis_module);
 
     device.destroyShaderModule(cs_easu_module);
     device.destroyShaderModule(cs_rcas_module);
@@ -310,12 +380,44 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
                 },
             }};
 
-            cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, rcas_pipeline.get());
-            cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, pipeline_layout.get(), 0,
-                                        set_writes);
-            cmdbuf.pushConstants(pipeline_layout.get(), vk::ShaderStageFlagBits::eCompute, 0,
-                                 sizeof(FSRConstants), &consts);
-            cmdbuf.dispatch(dispatch_x, dispatch_y, 1);
+            if (settings.use_cas) {
+                CasConstants cas{};
+                CasSetup(reinterpret_cast<AU1*>(&cas.const0), reinterpret_cast<AU1*>(&cas.const1),
+                         settings.cas_sharpness, static_cast<AF1>(width), static_cast<AF1>(height),
+                         static_cast<AF1>(width), static_cast<AF1>(height));
+                cas.width = width;
+                cas.height = height;
+                cas.srgb_input = settings.cas_srgb_input ? 1 : 0;
+                cas.square_input = hdr ? 1 : 0;
+                cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, cas_pipeline.get());
+                cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, pipeline_layout.get(),
+                                            0, set_writes);
+                cmdbuf.pushConstants(pipeline_layout.get(), vk::ShaderStageFlagBits::eCompute, 0,
+                                     sizeof(CasConstants), &cas);
+                cmdbuf.dispatch((width + 7) / 8, (height + 7) / 8, 1);
+            } else if (settings.use_nis) {
+                NISConfig config{};
+                NVSharpenUpdateConfig(config, settings.nis_sharpness, 0, 0, width, height, width,
+                                      height, 0, 0);
+                NisConstants nis{};
+                std::memcpy(nis.config, &config, sizeof(nis.config));
+                nis.square_output = hdr ? 1 : 0;
+                nis.linear_input = settings.nis_linear_input ? 1 : 0;
+                cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, nis_pipeline.get());
+                cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute,
+                                            nis_pipeline_layout.get(), 0, set_writes);
+                cmdbuf.pushConstants(nis_pipeline_layout.get(), vk::ShaderStageFlagBits::eCompute,
+                                     0, sizeof(NisConstants), &nis);
+                // NVSharpen covers 32x32 pixels per group; stores past the edge are discarded.
+                cmdbuf.dispatch((width + 31) / 32, (height + 31) / 32, 1);
+            } else {
+                cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, rcas_pipeline.get());
+                cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, pipeline_layout.get(),
+                                            0, set_writes);
+                cmdbuf.pushConstants(pipeline_layout.get(), vk::ShaderStageFlagBits::eCompute, 0,
+                                     sizeof(FSRConstants), &consts);
+                cmdbuf.dispatch(dispatch_x, dispatch_y, 1);
+            }
         }
 
     } else {

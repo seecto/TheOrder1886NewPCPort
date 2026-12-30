@@ -1,0 +1,51 @@
+html, body {
+  margin: 0;
+  background: #0c0b0a;
+}
+
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--bg-elevated, #141210), var(--bg, #0c0b0a) 55%);
+  opacity: 1;
+}
+
+.boot-splash-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.boot-splash-art {
+  position: relative;
+  width: min(300px, 70vw);
+}
+
+.boot-splash-mark {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A band of light that crosses the emblem once, clipped to its own shape. */
+.boot-splash-shine {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 236 200 / 85%) 50%, transparent 60%) no-repeat;
+  background-size: 300% 100%;
+  -webkit-mask: url(/brand/order-logo.png) center / contain no-repeat;
+  mask: url(/brand/order-logo.png) center / contain no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .boot-splash:not(.is-playing) .boot-splash-mark {
+    opacity: 0;
+  }
+}

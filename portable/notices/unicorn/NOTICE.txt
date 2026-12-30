@@ -1,0 +1,3 @@
+Unicorn 2.1.4 (https://github.com/unicorn-engine/unicorn, tag 2.1.4), shipped unchanged in pylib/.
+The emulator library (unicorn.dll, derived from QEMU) is GNU GPL version 2: LICENSE.GPL-2.0.txt.
+The Python binding declares the BSD licence in its package metadata (pylib/unicorn-2.1.4.dist-info/METADATA).

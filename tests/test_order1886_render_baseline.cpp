@@ -12,15 +12,10 @@
 using namespace Vulkan;
 static_assert(!CameraMotion::Enabled() && !CameraMotion::Ready());
 static_assert(!ObjectMotion::Enabled());
-static_assert(!TemporalUpscaler::Enabled() && !TemporalUpscaler::RasterScaling());
-static_assert(TemporalUpscaler::SceneMipBias() == 0);
-static_assert(TemporalUpscaler::RedirectState() == 0);
-static_assert(TemporalUpscaler::Jitter() == std::array<float, 2>{});
 static_assert(!SceneTargets::Reduced() && !SceneTargets::Tracks(42));
 static_assert(SceneTargets::Size().width == 0 && SceneTargets::Size().height == 0);
 // No engine camera/history/FFX resource state can be allocated by these types.
-static_assert(std::is_empty_v<CameraMotion> && std::is_empty_v<ObjectMotion> &&
-              std::is_empty_v<TemporalUpscaler>);
+static_assert(std::is_empty_v<CameraMotion> && std::is_empty_v<ObjectMotion>);
 // Sizes used by the retired palette/camera classifier remain ordinary data.
 static_assert(Motion::ClassifyBuffer(864) == Motion::BufferRole::Other);
 static_assert(Motion::ClassifyBuffer(416) == Motion::BufferRole::Other);

@@ -2,3 +2,4 @@
 #pragma once
 
 #include "video_core/renderer_vulkan/order1886_render_baseline.h"
+#include "video_core/renderer_vulkan/order_output_chain.h"

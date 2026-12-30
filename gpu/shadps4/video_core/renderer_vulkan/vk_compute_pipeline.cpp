@@ -8,6 +8,7 @@
 
 #include "shader_recompiler/info.h"
 #include "video_core/renderer_vulkan/vk_compute_pipeline.h"
+#include "shader_recompiler/order_geometry_capture.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -111,7 +112,8 @@ ComputePipeline::ComputePipeline(const Instance& instance, Scheduler& scheduler,
         .layout = *pipeline_layout,
     };
     const auto binary_directory = Common::FS::GetUserPath(Common::FS::PathType::CacheDir) /
-        Common::ElfInfo::Instance().GameSerial() / "pipeline-binaries";
+        (std::string{Common::ElfInfo::Instance().GameSerial()} + Shader::GeometryCapture::CacheSuffix()) /
+        "pipeline-binaries";
     auto [pipeline_result, pipe] =
         CreateCachedComputePipeline(device, pipeline_cache, compute_pipeline_ci, compute_key_,
                                      instance.GetPipelineBinaryGlobalKey(), binary_directory);

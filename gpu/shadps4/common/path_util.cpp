@@ -135,7 +135,10 @@ static auto UserPaths = [] {
     create_path(PathType::HomeDir, user_dir / HOME_DIR);
     create_path(PathType::CustomModulesDir, user_dir / CUSTOM_MODULES_DIR);
 
-    std::ofstream notice_file(user_dir / CUSTOM_TROPHY / "Notice.txt");
+    // This is a starter file. Preserve customisations and avoid changing the
+    // identity of an otherwise unchanged prepared store on every launch.
+    std::ofstream notice_file(user_dir / CUSTOM_TROPHY / "Notice.txt",
+                              std::ios::out | std::ios::noreplace);
     if (notice_file.is_open()) {
         notice_file
             << "++++++++++++++++++++++++++++++++\n+ Custom Trophy Images / Sound "

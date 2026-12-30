@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Frame generation's motion (vk_order_framegen.cpp): the upscaler's motion, in pixels, previous
+// position minus current, with the lengths the game clipped repaired (order_camera_turn.glsl):
+// else the generated frame shows two images in camera turns.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "order_camera_turn.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D motion_tex;
+layout(binding = 1, rg16f) uniform writeonly image2D motion_out;
+
+layout(push_constant) uniform Constants {
+    vec4 to_previous[3]; // rows: this view's direction in the previous view
+    vec2 ndc_to_view;    // view x, y per unit of depth at ndc 1 (y up)
+    uvec2 size;
+    float limit; // lengths from here on were clipped, pixels; 0 only copies
+};
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(p), size))) {
+        return;
+    }
+    const vec2 motion = RepairClippedMotion(texelFetch(motion_tex, p, 0).xy, p, size, to_previous,
+                                            ndc_to_view, limit);
+    imageStore(motion_out, p, vec4(motion, 0.0, 0.0));
+}

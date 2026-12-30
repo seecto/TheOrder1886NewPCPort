@@ -1,0 +1,106 @@
+/* The VRAM card: how much the current settings use, and on request what uses it. */
+.fit-meter {
+  --fit: var(--fg);
+  padding: 12px 18px 15px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.fit-meter:is(.tight, .over) { --fit: var(--warn); }
+.fit-meter :is(#vram-toggle, .fit-toggle) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-radius: 4px;
+  font: 500 15px/1.45 var(--font-sans);
+}
+:is(#vram-toggle, .fit-toggle) strong { font-weight: 700; }
+.fit-range {
+  margin-inline-start: auto;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.fit-range b { color: var(--fit); font-weight: 700; }
+:is(#vram-toggle, .fit-toggle) svg {
+  width: 15px;
+  height: 15px;
+  margin-inline-start: 8px;
+  color: var(--fg-muted);
+  transition: transform 0.2s;
+}
+:is(#vram-toggle, .fit-toggle):hover svg { color: var(--fg); }
+.fit-meter.open :is(#vram-toggle, .fit-toggle) svg { transform: rotate(180deg); }
+
+.fit-track {
+  position: relative;
+  display: flex;
+  height: 6px;
+  margin-top: 9px;
+  border-radius: 3px;
+  background: var(--surface);
+}
+.fit-track i {
+  flex: none;
+  background: var(--fit);
+  transition: opacity 0.15s;
+}
+.fit-track i:first-child { border-start-start-radius: 3px; border-end-start-radius: 3px; }
+.fit-track i:last-child { border-start-end-radius: 3px; border-end-end-radius: 3px; }
+.fit-track [data-segment] { border-inline-end: 1px solid var(--bg-elevated); }
+.fit-track .fit-spread { opacity: 0.35; }
+.fit-track:has(.hot) i:not(.hot) { opacity: 0.28; }
+/* The most the game can use. */
+.fit-track::after {
+  content: "";
+  position: absolute;
+  inset-block: -4px;
+  inset-inline-start: var(--limit);
+  width: 3px;
+  margin-inline-start: -1px;
+  border-radius: 2px;
+  background: var(--fit);
+  box-shadow: 0 0 0 2px var(--bg-elevated);
+}
+
+.fit-uses { margin: 12px -8px -6px; }
+.fit-uses p { padding: 0 8px 4px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.fit-uses .fit-history { padding-top: 6px; color: var(--fg-muted); }
+.fit-uses button[data-use] {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font: 500 15px/1.45 var(--font-sans);
+}
+.fit-uses button[data-use]:hover { background: var(--surface); color: var(--fg); }
+.fit-uses bdi { color: var(--fg); font-weight: 600; white-space: nowrap; }
+/* The Order: two more meters under the card, and what a row or the panel says of a setting. */
+.fit-meter + .fit-meter { margin-top: 8px; }
+.order-head { display: flex; gap: 12px; }
+.order-head strong { font-weight: 700; }
+.order-note { margin-top: 8px; color: var(--fg-muted); font-size: 13px; line-height: 1.4; }
+.order-why {
+  margin-top: 4px;
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* The figures, tags and help of a setting are the side panel's; a row keeps only `.order-why`. */
+html[data-order-mode] #settings-content .setting-row :is(.row-tag),
+html[data-order-mode] #settings-content #row-resolution .setting-desc { display: none; }
+/* A setting's details stand above the totals, where they are seen while the row is pointed at;
+ * with no setting chosen (a preset's summary) the totals stay first. */
+html[data-order-mode] .inspector { display: flex; flex-direction: column; }
+html[data-order-mode] #row-info:not([data-preset]) { order: -1; margin-bottom: 10px; }
+#row-info .order-lead { margin-top: 9px; }
+#row-info .order-lead + .costs { margin-top: 2px; }
+#row-info .costs dt { flex: none; }
+#row-info .costs dd { min-width: 0; white-space: normal; }
+@media (prefers-reduced-motion: reduce) {
+  .fit-track i, :is(#vram-toggle, .fit-toggle) svg { transition: none; }
+}

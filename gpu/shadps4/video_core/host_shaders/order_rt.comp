@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Rays against the scene of The Order (renderer_vulkan/vk_order_scene.h), in place of the
+// screen-space stage of order_ao.comp and with its bindings.
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(constant_id = 0) const uint STAGE = 0; // 0 occlusion, 1 check of the scene against the depth, 2 copy
+
+layout(binding = 1) uniform texture2D normal_tex;
+layout(binding = 2) uniform sampler2D linear_z;
+layout(binding = 4) uniform texture2D ao_in;
+#ifdef ORDER_REBLUR
+layout(binding = 3, rg16f) uniform writeonly image2D motion_out;
+layout(binding = 6, rgba8) uniform writeonly image2D normal_out;
+#endif
+layout(binding = 5, r8) uniform writeonly image2D ao_out;
+
+layout(buffer_reference, scalar) buffer Report {
+    uint close, nearer, farther, missed, fronts;
+    uint pixels[];
+};
+
+struct CutOut { // of one mesh; vk_order_scene.cpp
+    uvec2 uvs;  // half2 of every corner of every triangle
+    uvec2 mask; // alpha, a byte a texel
+    uint size; // width | height << 16
+    uint least; // alpha that is there, of 255
+    vec2 scale;
+};
+layout(buffer_reference, scalar) readonly buffer CutOuts { CutOut c[]; };
+layout(buffer_reference, scalar) readonly buffer Uvs { uvec3 t[]; };
+layout(buffer_reference, scalar) readonly buffer Mask { uint word[]; };
+
+layout(push_constant) uniform Constants {
+    vec4 world_to_view[3]; // columns; w of 2: far plane
+    vec2 ndc_to_view;
+    uvec2 size;
+    vec3 eye;
+    float radius;
+    uvec2 scene;
+    uvec2 report;
+    uint noise_index;
+    uint rays;
+    uvec2 cutouts;
+    float march; // metres of a ray to follow in depth
+    float velocity_scale; // of ORDER_REBLUR: pixels per velocity unit
+};
+
+const float PI = 3.14159265;
+
+// What a ray meets (vk_order_scene.cpp). Hair lies in layers within itself, and heads lack the
+// shapes of their expression: neither occludes the ambient light.
+const uint Hair = 8, Heads = 16, Anything = 0x1F;
+rayQueryEXT q;
+
+/// Whether the candidate of `q`, a cut-out material, is there where the ray meets it.
+bool Covered() {
+    const CutOut c = CutOuts(cutouts).c[rayQueryGetIntersectionInstanceCustomIndexEXT(q, false)];
+    const uvec3 t = Uvs(c.uvs).t[rayQueryGetIntersectionPrimitiveIndexEXT(q, false)];
+    const vec2 b = rayQueryGetIntersectionBarycentricsEXT(q, false);
+    const vec2 uv = unpackHalf2x16(t.x) * (1.0 - b.x - b.y) + unpackHalf2x16(t.y) * b.x + unpackHalf2x16(t.z) * b.y;
+    const uvec2 size = uvec2(c.size & 0xFFFFu, c.size >> 16);
+    const uvec2 at = min(uvec2(fract(uv * c.scale) * vec2(size)), size - 1);
+    const uint index = at.y * size.x + at.x;
+    return bitfieldExtract(Mask(c.mask).word[index >> 2], int(index & 3) * 8, 8) >= c.least;
+}
+
+bool Trace(uint what, uint flags, vec3 from, float near, vec3 direction, float far) {
+    rayQueryInitializeEXT(q, accelerationStructureEXT(scene), flags, what, from, near, direction, far);
+    while (rayQueryProceedEXT(q)) {
+        if (Covered()) {
+            rayQueryConfirmIntersectionEXT(q);
+        }
+    }
+    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 ToWorld(vec3 v) {
+    return vec3(dot(world_to_view[0].xyz, v), dot(world_to_view[1].xyz, v), dot(world_to_view[2].xyz, v));
+}
+
+vec3 ToView(vec3 v) {
+    return world_to_view[0].xyz * v.x + world_to_view[1].xyz * v.y + world_to_view[2].xyz * v.z;
+}
+
+vec3 ViewRay(ivec2 p) { // per metre of view depth
+    const vec2 ndc = (vec2(p) + 0.5) / vec2(size) * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+    return vec3(ndc * ndc_to_view, 1.0);
+}
+
+uint Hash(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+
+/// Place of a pixel on a Hilbert curve through a tile of 64 by 64.
+uint Hilbert(uvec2 p) {
+    uint index = 0;
+    for (uint level = 32u; level > 0u; level /= 2u) {
+        const uvec2 region = uvec2(notEqual(p & level, uvec2(0)));
+        index += level * level * ((3u * region.x) ^ region.y);
+        if (region.y == 0u) {
+            if (region.x == 1u) {
+                p = 63u - p;
+            }
+            p = p.yx;
+        }
+    }
+    return index;
+}
+
+/// The R2 sequence along the curve: well spread over neighbours, over frames and over the rays.
+vec2 Random(ivec2 p, uint i) {
+    const uint index = Hilbert(uvec2(p) & 63u) * rays + i + 288u * noise_index;
+    return fract(0.5 + float(index & 0x3FFFFu) * vec2(0.7548776662, 0.5698402910));
+}
+
+vec3 Cosine(vec2 u, vec3 n) {
+    const float z = 1.0 - 2.0 * u.x, r = sqrt(max(1.0 - z * z, 0.0)), phi = 2.0 * PI * u.y;
+    return normalize(n * 1.0001 + vec3(r * cos(phi), r * sin(phi), z));
+}
+
+/// Follows the first centimetres of a ray through the depth of the frame, which has what the scene
+/// lacks: hair, faces as they are at the moment, what shaders displace. Distance to what it meets,
+/// or a negative number.
+float March(vec3 from, vec3 direction, float far, float jitter) {
+    const int STEPS = 5;
+    for (int i = 0; i < STEPS; ++i) {
+        const float s = (float(i) + jitter) / float(STEPS), t = far * s * s;
+        const vec3 at = from + direction * t;
+        const vec2 ndc = at.xy / (at.z * ndc_to_view);
+        const vec2 uv = ndc * vec2(0.5, -0.5) + 0.5;
+        if (at.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
+            return -1.0;
+        }
+        const float behind = at.z - texelFetch(linear_z, ivec2(uv * vec2(size)), 0).r;
+        if (behind > 0.0008 + 0.0012 * at.z && behind < 0.3 * far) {
+            return t;
+        }
+    }
+    return -1.0;
+}
+
+float Occlusion(ivec2 p) {
+    const float z = texelFetch(linear_z, p, 0).r;
+    if (z >= world_to_view[2].w * 0.99) {
+        return 1.0;
+    }
+    const vec3 n = normalize(texelFetch(normal_tex, p, 0).xyz * 2.0 - 1.0);
+    const vec3 to_eye = -normalize(ToWorld(ViewRay(p)));
+    // Off the surface by the error of 24-bit depth and of a normal map's own normal.
+    const vec3 at = eye + ToWorld(ViewRay(p) * z) + (n + to_eye) * (0.002 + 0.0008 * z);
+    const vec3 start = ViewRay(p) * z * 0.9995 + ToView(n) * (0.0005 + 0.0008 * z);
+    float open = 0.0;
+    for (uint i = 0; i < rays; ++i) {
+        const vec2 u = Random(p, i);
+        const vec3 d = Cosine(u, n);
+        const float near = march > 0.0 ? March(start, ToView(d), march, fract(u.x * 37.0 + u.y * 11.0)) : -1.0;
+        if (near >= 0.0) {
+#ifdef ORDER_REBLUR
+            open += clamp(near / (radius + z * 1e-6), 0.0, 1.0);
+#else
+            open += near * near / (radius * radius);
+#endif
+        } else if (!Trace(Anything & ~(Hair | Heads), 0, at, 0.0, d, radius)) {
+            open += 1.0;
+        } else {
+#ifdef ORDER_REBLUR
+            open += clamp(rayQueryGetIntersectionTEXT(q, true) / (radius + z * 1e-6), 0.0, 1.0);
+#else
+            const float t = rayQueryGetIntersectionTEXT(q, true) / radius;
+            open += t * t;
+#endif
+        }
+    }
+    return open / float(rays);
+}
+
+void Check(ivec2 p) {
+    const vec3 ray = ToWorld(ViewRay(p));
+    const float z = texelFetch(linear_z, p, 0).r;
+    Report r = Report(report);
+    vec3 colour = vec3(0.0);
+    if (!Trace(Anything, 0, eye, 0.05, ray, world_to_view[2].w)) {
+        if (z < world_to_view[2].w * 0.99) {
+            atomicAdd(r.missed, 1);
+            colour = vec3(0.6, 0.0, 0.6);
+        }
+    } else {
+        const float t = rayQueryGetIntersectionTEXT(q, true);
+        const uint id = Hash(uint(rayQueryGetIntersectionInstanceIdEXT(q, true)) * 977u);
+        const float shade = 0.35 + 0.65 * fract(float(Hash(uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true))) & 1023u) / 1024.0);
+        if (abs(t - z) < 0.01 + 0.005 * z) {
+            atomicAdd(r.close, 1);
+            atomicAdd(r.fronts, uint(rayQueryGetIntersectionFrontFaceEXT(q, true)));
+            colour = vec3(0.15) + 0.35 * shade * unpackUnorm4x8(id).xyz;
+        } else if (t < z) {
+            atomicAdd(r.nearer, 1);
+            colour = vec3(1.0, 0.25, 0.1) * shade;
+        } else {
+            atomicAdd(r.farther, 1);
+            colour = vec3(0.1, 0.4, 1.0) * shade;
+        }
+    }
+    if (all(equal(p & 1, ivec2(0)))) {
+        const uint at = (p.y / 2) * (size.x / 2) + p.x / 2;
+        r.pixels[at] = packUnorm4x8(vec4(colour.bgr, 1.0));
+        r.pixels[at + (size.y / 2) * (size.x / 2)] =
+            packUnorm4x8(vec4(texelFetch(ao_in, p, 0).rrr, 1.0)); // below it, the occlusion
+    }
+}
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) {
+        return;
+    }
+#ifdef ORDER_REBLUR
+    // Same previous-minus-current pixel convention as order_resolve_prep.
+    const vec4 v = texelFetch(ao_in, p, 0);
+    const uint signs = uint(round(v.a * 3.0));
+    vec2 velocity = v.xy * vec2((signs & 1u) != 0u ? 1.0 : -1.0,
+                                (signs & 2u) != 0u ? 1.0 : -1.0) * velocity_scale;
+    // Clamped velocity has lost its magnitude. Reject that history lookup.
+    if (any(greaterThanEqual(v.xy, vec2(1.0)))) velocity = vec2(size) * 2.0;
+    imageStore(motion_out, p, vec4(velocity, 0.0, 0.0));
+    imageStore(normal_out, p, vec4(texelFetch(normal_tex, p, 0).xyz, 1.0));
+#endif
+    if (STAGE == 2u) {
+        imageStore(ao_out, p, vec4(texelFetch(ao_in, p, 0).r));
+    } else if (STAGE == 0u) {
+        imageStore(ao_out, p, vec4(Occlusion(p)));
+    } else {
+        Check(p);
+    }
+}

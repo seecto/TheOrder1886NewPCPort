@@ -1,7 +1,23 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <unistd.h>
+#include <SDL3/SDL.h>
+#include <stdatomic.h>
+
+/* Simulate a device scan on the thread that actually owns enumeration.
+ * Nothing in the runtime or in a gameplay build can activate this delay. */
+static _Atomic int slow_probe;
+static SDL_JoystickID *test_enumerate(int *count) {
+    if (atomic_load(&slow_probe)==1) {
+        atomic_store(&slow_probe,2);
+        usleep(200000);
+        atomic_store(&slow_probe,3);
+    }
+    return SDL_GetGamepads(count);
+}
+#define SDL_GetGamepads test_enumerate
 #include "../src/runtime_pad.c"
+#undef SDL_GetGamepads
 #ifdef _WIN32
 #define setenv(name, value, overwrite) _putenv_s(name, value)
 #endif
@@ -9,6 +25,7 @@
 static int capture;
 static uint8_t mouse_axes[2]={128,128};
 static uint32_t mouse_buttons;
+int ps4gpu_mash_assist(void) { return 1; }
 void ps4gpu_mouse_sample(uint8_t axes[2],uint32_t *buttons) {
     memcpy(axes,mouse_axes,2); *buttons=mouse_buttons;
 }
@@ -40,11 +57,25 @@ static PadData read_pad(void) {
     assert(pad_read_state(1,&d)==0);
     return d;
 }
+static void *read_during_probe(void *result) {
+    const uint64_t start=now_us();
+    while (atomic_load(&slow_probe)==1 && now_us()-start<2000000) usleep(500);
+    assert(atomic_load(&slow_probe)==2);
+    const uint64_t before=now_us();
+    PadData d=read_pad();
+    *(uint64_t *)result=now_us()-before;
+    assert(!d.buttons && d.left_x==128 && atomic_load(&slow_probe)==2);
+    return NULL;
+}
 /* One finger in the middle of the left (480) or right (1440) half of the touchpad. */
 static int touch_at(const PadData *d, int x) {
     return d->touch_count==1 && d->touches[0].x==x && d->touches[0].y==471;
 }
-static void pump(void) { SDL_UpdateJoysticks(); SDL_UpdateGamepads(); }
+static void pump(void) {
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    runtime_pad_pump();
+}
 
 int main(void) {
 #ifdef _WIN32
@@ -65,7 +96,9 @@ int main(void) {
     /* Only the virtual test controller is a gamepad, whatever is plugged in. */
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT,"0x1d50/0x6189");
     assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMEPAD));
+    runtime_pad_pump(); /* configure on window initialisation */
     assert(pad_init()==0 && pad_open(1,0,0,NULL)==1);
+    pump();
 
     /* Synthetic clicks have no engine-specific delay, tail, or shoulder-button chord. */
     inject(path,"cross l3 touchpad_left");
@@ -94,6 +127,23 @@ int main(void) {
     data=read_pad();
     assert(data.buttons==0 && data.touch_count==0);
 
+    uint64_t latency=0;
+    atomic_store(&slow_probe,1);
+    if (snapshot_mode) {
+        pthread_t reader;
+        usleep(PAD_RETRY_US+1000);
+        assert(pthread_create(&reader,NULL,read_during_probe,&latency)==0);
+        pump();
+        assert(pthread_join(reader,NULL)==0);
+        assert(latency<20000);
+    } else {
+        const uint64_t start=now_us();
+        read_pad();
+        latency=now_us()-start;
+        assert(latency>=190000);
+    }
+    assert(atomic_load(&slow_probe)==3);
+    printf("Virtual 200 ms enumeration: guest latency %llu us\n",(unsigned long long)latency);
     SDL_VirtualJoystickTouchpadDesc touch={.nfingers=2};
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
@@ -108,6 +158,7 @@ int main(void) {
     desc.ntouchpads=1;
     desc.touchpads=&touch;
     desc.Rumble=record_rumble;
+    if (snapshot_mode) usleep(PAD_RETRY_US+1000);
     SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);
     assert(id!=0);
     SDL_Joystick *joystick=SDL_OpenJoystick(id);
@@ -121,14 +172,34 @@ int main(void) {
     assert(gamepad && data.touch_count==2 && (data.buttons & BTN_TOUCHPAD));
     const uint8_t motors[]={255,128};
     assert(pad_vibration(1,motors)==0);
+    pump();
     assert(rumble_low==65535 && rumble_high==32896);
     vibration_percent=50;
     assert(pad_vibration(1,motors)==0);
+    pump();
     assert(rumble_low==32767 && rumble_high==16448);
     vibration_percent=0;
     assert(pad_vibration(1,motors)==0);
+    pump();
     assert(rumble_low==0 && rumble_high==0);
     vibration_percent=100;
+    if (snapshot_mode) {
+        const uint8_t stop[]={0,0};
+        assert(pad_vibration(1,motors)==0);
+        usleep(PAD_MAX_AGE_US+5000);
+        assert(pad_vibration(1,stop)==0);
+        pump();
+        assert(!rumble_low && !rumble_high);
+        assert(pad_vibration(1,motors)==0);
+        usleep(PAD_MAX_AGE_US+5000);
+        pump();
+        assert(!rumble_low && !rumble_high);
+        assert(pad_vibration(1,motors)==0);
+        assert(pad_close(1)==0);
+        pump();
+        assert(!rumble_low && !rumble_high);
+        assert(pad_open(1,0,0,NULL)==1);
+    }
     assert(data.touches[0].x==1439 && data.touches[0].y==471 && data.touches[0].id==0);
     assert(data.touches[1].x==480 && data.touches[1].y==942 && data.touches[1].id==1);
     capture=1;
@@ -191,6 +262,44 @@ int main(void) {
     assert(data.right_x==128 && data.buttons==0 && data.l2==0 && data.r2==0);
     mouse_axes[0]=128; mouse_buttons=0; capture=0;
     SDL_CloseJoystick(joystick);
+    if (snapshot_mode) {
+        pump();
+        const uint8_t count=read_pad().connected_count;
+        /* Force publication contention. A consumer must still read the last
+         * sample, then release held inputs when its freshness deadline passes. */
+        pthread_mutex_lock(&snapshot_lock);
+        const uint64_t start=now_us();
+        data=read_pad();
+        assert(now_us()-start<20000 && data.right_x==0);
+        usleep(200000);
+        data=read_pad();
+        assert(data.right_x==128 && !data.buttons);
+        pthread_mutex_unlock(&snapshot_lock);
+        assert(SDL_DetachVirtualJoystick(id));
+        pump();
+        assert(!gamepad && read_pad().right_x==128);
+        id=SDL_AttachVirtualJoystick(&desc);
+        assert(id);
+        usleep(PAD_RETRY_US+1000);
+        pump();
+        assert(gamepad && read_pad().connected_count==count+1);
+        ControllerInfo info;
+        capture=1;
+        assert(pad_info(1,&info)==0 && info.connected_count==count+1);
+        assert(read_pad().connected_count==info.connected_count);
+        capture=0;
+        assert(SDL_DetachVirtualJoystick(id));
+        pump();
+        connected_count=255;
+        id=SDL_AttachVirtualJoystick(&desc);
+        assert(id);
+        usleep(PAD_RETRY_US+1000);
+        pump();
+        assert(gamepad && connected_count==1 && read_pad().connected_count==1);
+        assert(pad_vibration(1,motors)==0);
+        pump();
+        assert(rumble_low==65535 && rumble_high==32896);
+    }
     if (gamepad) SDL_CloseGamepad(gamepad);
     gamepad=NULL;
     assert(SDL_DetachVirtualJoystick(id));

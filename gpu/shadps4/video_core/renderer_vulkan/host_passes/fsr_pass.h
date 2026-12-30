@@ -15,6 +15,17 @@ public:
         bool enable{true};
         bool use_rcas{true};
         float rcas_attenuation{0.25f};
+        /// With use_rcas: sharpen with NVIDIA NVSharpen instead of RCAS, at nis_sharpness 0..1.
+        bool use_nis{false};
+        float nis_sharpness{0.75f};
+        /// The input is linear light, which NVSharpen must see sRGB encoded.
+        bool nis_linear_input{true};
+        /// With use_rcas: sharpen with AMD FidelityFX CAS instead of RCAS, at cas_sharpness 0..1
+        /// (0 is CAS's own mildest level).
+        bool use_cas{false};
+        float cas_sharpness{0.75f};
+        /// The input is sRGB encoded, which CAS must decode to filter in linear light.
+        bool cas_srgb_input{false};
     };
 
     void Create(vk::Device device, VmaAllocator allocator, u32 num_images);
@@ -47,6 +58,9 @@ private:
     vk::UniquePipelineLayout pipeline_layout{};
     vk::UniquePipeline easu_pipeline{};
     vk::UniquePipeline rcas_pipeline{};
+    vk::UniquePipelineLayout nis_pipeline_layout{};
+    vk::UniquePipeline nis_pipeline{};
+    vk::UniquePipeline cas_pipeline{};
 
     vk::Extent2D cur_size{};
     u32 cur_image{};

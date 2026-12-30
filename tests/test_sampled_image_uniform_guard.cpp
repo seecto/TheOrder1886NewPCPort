@@ -104,7 +104,70 @@ struct Snapshot {
     bool IsImageBaseMapped(VAddr) const { return true; }
 };
 
+static void TestOrderUnboundFmask() {
+    struct ComputeSnapshot : Snapshot {
+        u64 pgm_hash = 0xa7b66f58;
+        HwStage hw_stage = HwStage::Compute;
+    } snapshot;
+    ImageResource image{};
+    image.sharp_fetch.load_mask = 0xff;
+    for (u32 i = 0; i < 8; ++i) image.sharp_fetch.offsets[i] = 44 + i;
+    const u32 record[] = {0, 0xbf000000, 0x3f36cd8e, 0xc06d8fe1,
+                          0xbf36cd8e, 0xbf000000, 0, 0xc25e6a55};
+    std::memcpy(snapshot.data.data() + 44, record, sizeof(record));
+    const auto initial = order_unbound_fmask_rejections.load();
+    const auto rejected = image.GetSharp(snapshot);
+    assert(!rejected && rejected.GetType() == AmdGpu::ImageType::Color2D);
+    assert(rejected.GetNumberFmt() == AmdGpu::NumberFormat::Unorm);
+    assert(order_unbound_fmask_rejections.load() == initial + 1);
+    const auto unchanged = [&] {
+        const auto value = image.GetSharp(snapshot);
+        assert(std::memcmp(&value, snapshot.data.data() + 44, sizeof(value)) == 0);
+    };
+    snapshot.pgm_hash ^= 1;
+    unchanged();
+    snapshot.pgm_hash ^= 1;
+    snapshot.hw_stage = HwStage::Fragment;
+    unchanged();
+    snapshot.hw_stage = HwStage::Compute;
+    image.is_written = true;
+    unchanged();
+    image.is_written = false;
+    image.sharp_fetch.offsets[0] = 43;
+    unchanged();
+    image.sharp_fetch.offsets[0] = 44;
+    const u32 other[] = {0, 0xbf000000, 0x3f36cd8e, 0xc1146488,
+                         0xbf36cd8e, 0xbf000000, 0, 0xc251d529};
+    std::memcpy(snapshot.data.data() + 44, other, sizeof(other));
+    assert(!image.GetSharp(snapshot));
+    auto control = AmdGpu::Image::Null(false);
+    control.base_address = 0x1000;
+    const auto install = [&] {
+        std::memcpy(snapshot.data.data() + 44, &control, sizeof(control));
+    };
+    install();
+    unchanged();
+    control.num_format = 15;
+    install();
+    assert(!image.GetSharp(snapshot));
+    control.data_format = 48;
+    control.num_format = 4;
+    control.dst_sel_z = control.dst_sel_x;
+    control.dst_sel_w = control.dst_sel_y;
+    install();
+    unchanged();
+    control.dst_sel_z = 2;
+    install();
+    assert(!image.GetSharp(snapshot));
+    control.dst_sel_z = control.dst_sel_x;
+    control.base_address = 0;
+    install();
+    assert(!image.GetSharp(snapshot));
+    assert(order_unbound_fmask_rejections.load() == initial + 5);
+}
+
 int main(int argc, char** argv) {
+    TestOrderUnboundFmask();
     // Actual EXECZ shape, opaque Phi, and backedge: the mandatory edge remains valid.
     Graph g;
     g.Guard(g.Count()); g.Image(); g.blocks[3]->AddBranch(g.blocks[0]); g.Analyze();

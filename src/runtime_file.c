@@ -80,6 +80,11 @@ void runtime_file_unmount(const char *guest) {
 }
 static char user_root[512]="user";
 const char *runtime_file_user_dir(void) { return user_root; }
+/* Saves and trophies can live apart from the runtime's own files. */
+const char *runtime_file_save_dir(void) {
+    const char *folder=getenv("ORDER1886_SAVE_DIR");
+    return folder && *folder ? folder : user_root;
+}
 void runtime_file_configure(const char *app0,const char *user) {
     char path[600];
     snprintf(user_root,sizeof(user_root),"%s",user);
@@ -343,11 +348,66 @@ static void touch_for_write(void *buffer,uint64_t size) {
         *b=*b;
     }
 }
+/* The GPU thread can protect such a page again while the file is being read. Windows then refuses the
+ * read, usually with error 1784 (invalid user buffer), although nothing is wrong. The game drops the
+ * asset, and six of these in a row fill its list of errors and crash it at 0x7f6365. Going through
+ * memory of our own lets every access to the game's pages fault in user mode, where our handler
+ * answers. Writing a file has the same problem with pages whose newest contents are still on the GPU.
+ * `offset` < 0: at the current position. */
+static ssize_t io_through_copy(int h,void *buffer,uint64_t size,int64_t offset,int write,unsigned long reason) {
+    enum { PIECE=1<<20 };
+    static unsigned long long times;
+    unsigned long long n=__atomic_add_fetch(&times,1,__ATOMIC_RELAXED);
+    if (!(n & (n-1))) printf("Runtime: file %s of %llu bytes failed with error %lu, repeated through a copy (%llu so far)\n",
+                             write ? "write" : "read",(unsigned long long)size,reason,n);
+    unsigned char *piece=malloc(PIECE);
+    if (!piece) { errno=ENOMEM; return -1; }
+    uint64_t done=0;
+    ssize_t got=0;
+    while (done<size) {
+        size_t want=size-done<PIECE ? (size_t)(size-done) : PIECE;
+        if (write) memcpy(piece,(const unsigned char *)buffer+done,want);
+        got=write ? (offset<0 ? host_write(h,piece,want) : pwrite(h,piece,want,offset+(int64_t)done))
+                  : (offset<0 ? host_read(h,piece,want) : pread(h,piece,want,offset+(int64_t)done));
+        if (got<=0) break;
+        if (!write) memcpy((unsigned char *)buffer+done,piece,(size_t)got);
+        done+=(uint64_t)got;
+        if ((size_t)got<want) break;
+    }
+    int e=errno;
+    if (got<0 && !done) printf("Runtime: file %s failed again, errno %d\n",write ? "write" : "read",e);
+    free(piece);
+    errno=e;
+    return done || got>=0 ? (ssize_t)done : -1;
+}
+static ssize_t file_io(int h,void *buffer,uint64_t size,int64_t offset,int write) {
+#ifdef _WIN32
+    int64_t at=offset<0 ? _lseeki64(h,0,SEEK_CUR) : 0;
+#else
+    int64_t at=offset<0 ? lseek(h,0,SEEK_CUR) : 0;
+#endif
+    ssize_t n=write ? (offset<0 ? host_write(h,buffer,size) : pwrite(h,buffer,size,offset))
+                    : (offset<0 ? host_read(h,buffer,size) : pread(h,buffer,size,offset));
+    if (n>=0 || errno==EBADF) return n;
+#ifdef _WIN32
+    unsigned long reason=GetLastError();
+#else
+    unsigned long reason=(unsigned long)errno;
+#endif
+    if (offset<0 && at>=0) {
+#ifdef _WIN32
+        _lseeki64(h,at,SEEK_SET);
+#else
+        lseek(h,at,SEEK_SET);
+#endif
+    }
+    return io_through_copy(h,buffer,size,offset,write,reason);
+}
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     touch_for_write(buffer,size);
-    ssize_t n=host_read(h,buffer,size);
+    ssize_t n=file_io(h,buffer,size,-1,0);
     if (n<0) { if (audio_trace()) printf("Audio trace: read(fd %d, %llu) failed, errno %d\n",fd,(unsigned long long)size,errno); return -errno; }
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
     return n;
@@ -356,7 +416,8 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     touch_for_write(buffer,size);
-    ssize_t n=pread(h,buffer,size,offset);
+    if (offset<0) return -EINVAL;
+    ssize_t n=file_io(h,buffer,size,offset,0);
     if (n<0) { if (audio_trace()) printf("Audio trace: pread(fd %d, %llu @%lld) failed, errno %d\n",fd,(unsigned long long)size,(long long)offset,errno); return -errno; }
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
     return n;
@@ -364,7 +425,7 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    ssize_t n=host_write(h,buffer,size);
+    ssize_t n=file_io(h,(void *)buffer,size,-1,1);
     if (n<0) return -errno;
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
     return n;
@@ -372,7 +433,8 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
 static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
-    ssize_t n=pwrite(h,buffer,size,offset);
+    if (offset<0) return -EINVAL;
+    ssize_t n=file_io(h,(void *)buffer,size,offset,1);
     return n<0 ? -errno : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
@@ -680,9 +742,16 @@ static int64_t do_select(int32_t nfds,void *readfds,void *writefds,void *exceptf
 /* Convention adapters: sceKernel* -> Orbis error codes, POSIX -> -1 + errno. */
 static int64_t sce(int64_t r) { return r<0 ? ERR(runtime_guest_errno((int)-r)) : r; }
 static int64_t posix(int64_t r) { if (r<0) { *runtime_errno()=runtime_guest_errno((int)-r); return -1; } return r; }
+/* The game drops the reason of a failed file call and can crash some calls later, so the log keeps it. */
+static int64_t noted(const char *name,int64_t r) {
+    static unsigned lines;
+    if (r<0 && r!=-ENOENT && __atomic_fetch_add(&lines,1,__ATOMIC_RELAXED)<64)
+        printf("Runtime: file call %s failed, errno %lld\n",name,(long long)-r);
+    return r;
+}
 #define PAIR(name,params,args) \
-    static ABI int64_t sce_##name params { return sce(do_##name args); } \
-    static ABI int64_t posix_##name params { return posix(do_##name args); }
+    static ABI int64_t sce_##name params { return sce(noted(#name,do_##name args)); } \
+    static ABI int64_t posix_##name params { return posix(noted(#name,do_##name args)); }
 PAIR(open,(const char *p,int f,int m),(p,f,m))
 PAIR(close,(int fd),(fd))
 PAIR(read,(int fd,void *b,uint64_t n),(fd,b,n))

@@ -76,7 +76,9 @@ void Translator::EmitVectorAlu(const GcnInst& inst) {
     case Opcode::V_MADMK_F32:
         return V_MADMK_F32(inst);
     case Opcode::V_MADAK_F32:
-        return V_FMA_F32(inst);
+        // GCN MADAK rounds the product before adding the literal, like MAD/MAC.
+        // FMA is a distinct instruction with one rounding of the final result.
+        return V_MAD_F32(inst);
     case Opcode::V_BCNT_U32_B32:
         return V_BCNT_U32_B32(inst);
     case Opcode::V_MBCNT_LO_U32_B32:

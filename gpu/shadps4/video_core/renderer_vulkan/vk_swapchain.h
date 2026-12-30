@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <mutex>
 #include <vector>
 #include "common/types.h"
@@ -31,8 +32,13 @@ public:
     /// Acquires the next image in the swapchain.
     bool AcquireNextImage();
 
-    /// Presents the current image and move to the next one
-    bool Present();
+    /// Presents the current image and move to the next one. `generated`: a frame made between
+    /// two of the game's (frame generation).
+    bool Present(bool generated = false);
+
+    /// NVIDIA Reflex: sleeps until the driver wants the next frame started. Call on the
+    /// presenting thread after a present; does nothing with Reflex off.
+    void ReflexSleep();
 
     vk::SurfaceKHR GetSurface() const {
         return surface;
@@ -52,6 +58,10 @@ public:
 
     vk::SwapchainKHR GetHandle() const {
         return swapchain;
+    }
+
+    bool NeedsRecreation() const {
+        return needs_recreation;
     }
 
     u32 GetWidth() const {
@@ -96,6 +106,10 @@ public:
         return needs_hdr;
     }
 
+    vk::PresentModeKHR GetPresentMode() const {
+        return present_mode;
+    }
+
 private:
     /// Selects the best available swapchain image format
     void FindPresentFormat();
@@ -114,6 +128,15 @@ private:
 
     /// Creates the image acquired and present ready semaphores
     void RefreshSemaphores();
+
+    /// The requested Reflex mode: 0 off (or unsupported), 1 on, 2 on with boost.
+    int ReflexMode() const;
+    /// Hands a changed mode to the driver (swapchains created for Reflex only).
+    void ApplyReflex();
+    void Marker(vk::LatencyMarkerNV marker);
+    /// The markers that open the frame the next present will carry.
+    void BeginReflexFrame();
+    void ReportLatency();
 
 private:
     const Instance& instance;
@@ -135,11 +158,27 @@ private:
     u32 width = 0;
     u32 height = 0;
     u32 image_count = 0;
+    u32 surface_min_images = 0;
+    u32 surface_max_images = 0;
+    u64 trace_generation = 0;
     u32 image_index = 0;
     u32 frame_index = 0;
     bool needs_recreation = true;
+    bool many_images = false; ///< created with room for two or three generated frames
+    bool acquire_wait = false; ///< ORDER1886_ACQUIRE_WAIT=1: wait for the image on the CPU
+    vk::UniqueFence acquire_fence;
     bool needs_hdr = false;    // The game requested HDR swapchain
     bool supports_hdr = false; // SC supports HDR output
+
+    // NVIDIA Reflex. Nothing here is touched until it is first switched on.
+    bool latency_swapchain = false; ///< the swapchain was created with latency mode
+    int reflex_applied = -1;        ///< mode given to this swapchain, -1 none yet
+    u64 present_id = 1;             ///< id of the next present
+    u64 marked_id = 0;              ///< frame whose opening markers are set
+    bool presented_since_sleep = false;
+    u64 sleep_value = 0;
+    vk::UniqueSemaphore sleep_semaphore;
+    std::chrono::steady_clock::time_point next_report{};
 };
 
 } // namespace Vulkan

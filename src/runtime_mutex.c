@@ -8,8 +8,11 @@
 #include <errno.h>
 #include <time.h>
 typedef struct { int type; } GuestAttr;
-typedef struct { pthread_mutex_t native; unsigned users; } GuestMutex;
+/* Not opaque to libc.prx: its startup sets 0x100 (a private flag) in the dword at +0x20 of two
+ * mutexes it has just created. The first 0x60 bytes are the guest's, so that write stays inside. */
+typedef struct { uint32_t guest[24]; pthread_mutex_t native; unsigned users; } GuestMutex;
 static size_t created, locks, unlocks;
+static void watch_mutex(const void *handle, GuestMutex *mutex);
 static int32_t orbis_error(int e) {
     if (!e) return 0;
     unsigned code;
@@ -58,8 +61,91 @@ static ABI int32_t mutex_init(GuestMutex **out, GuestAttr **attr, const char *na
     if (!e) e = pthread_mutex_init(&mutex->native, &native_attr);
     pthread_mutexattr_destroy(&native_attr);
     if (e) { free(mutex); return orbis_error(e); }
+    watch_mutex(out, mutex);
     *out = mutex; ++created; return 0;
 }
+#ifdef _WIN32
+/* ORDER1886_WATCH_MUTEX=<guest handle offset in hex>: a hardware write watch on the winpthread
+ * object behind that handle. Reports who overwrites it (an intermittent startup crash). */
+#include <windows.h>
+#include <tlhelp32.h>
+static uintptr_t watched;
+static volatile LONG watch_ready;
+static void watch_arm(HANDLE thread) {
+    CONTEXT c = {.ContextFlags = CONTEXT_DEBUG_REGISTERS};
+    if (!GetThreadContext(thread, &c)) return;
+    c.Dr0 = watched; c.Dr7 = (c.Dr7 & ~0xf0003ull) | 1 | (0xdull << 16); /* write, 8 bytes */
+    SetThreadContext(thread, &c);
+}
+/* Arm threads as they start; a scan of the system's threads would miss their first milliseconds. */
+static void NTAPI watch_new_thread(void *module, DWORD reason, void *unused) {
+    (void)module; (void)unused;
+    if (reason == DLL_THREAD_ATTACH && watched) watch_arm(GetCurrentThread());
+}
+__attribute__((section(".CRT$XLY"), used)) static PIMAGE_TLS_CALLBACK watch_tls = watch_new_thread;
+static LONG CALLBACK watch_report(EXCEPTION_POINTERS *e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(e->ContextRecord->Dr6 & 1))
+        return EXCEPTION_CONTINUE_SEARCH;
+    void *stack[24];
+    USHORT n = CaptureStackBackTrace(0, 24, stack, NULL);
+    fprintf(stderr, "WATCH: thread %lu wrote %p, value now %016llx, rip %llx\n", GetCurrentThreadId(),
+            (void *)watched, *(unsigned long long *)watched, (unsigned long long)e->ContextRecord->Rip);
+    uintptr_t frames[64]; unsigned count = 0;
+    frames[count++] = e->ContextRecord->Rip;
+    for (USHORT i = 0; i < n; ++i) frames[count++] = (uintptr_t)stack[i];
+    uintptr_t *sp = (uintptr_t *)e->ContextRecord->Rsp;
+    for (int i = 0; i < 32; ++i) frames[count++ % 64] = sp[i];
+    for (unsigned i = 0; i < count && i < 64; ++i) {
+        HMODULE m = NULL; char path[MAX_PATH] = "";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (const char *)frames[i], &m) && m) {
+            GetModuleFileNameA(m, path, sizeof(path));
+            const char *name = strrchr(path, '\\');
+            fprintf(stderr, "WATCH:   %s+0x%llx\n", name ? name + 1 : path, (unsigned long long)(frames[i] - (uintptr_t)m));
+        } else if (frames[i] >> 32 == 8) {
+            fprintf(stderr, "WATCH:   guest+0x%llx\n", (unsigned long long)(frames[i] - 0x800000000ull));
+        }
+    }
+    fflush(stderr);
+    e->ContextRecord->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+/* Arm the threads that already run, then keep checking that the value still points into winpthread:
+ * a change without a WATCH report came from the kernel, a device or another mapping of the page. */
+static DWORD WINAPI watch_threads(void *unused) {
+    (void)unused;
+    const unsigned long long original = *(volatile unsigned long long *)watched;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 t = {.dwSize = sizeof(t)};
+    for (BOOL ok = Thread32First(snapshot, &t); ok; ok = Thread32Next(snapshot, &t)) {
+        if (t.th32OwnerProcessID != GetCurrentProcessId() || t.th32ThreadID == GetCurrentThreadId()) continue;
+        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, t.th32ThreadID);
+        if (!h) continue;
+        SuspendThread(h); watch_arm(h); ResumeThread(h); CloseHandle(h);
+    }
+    CloseHandle(snapshot);
+    InterlockedExchange(&watch_ready, 1);
+    for (;; Sleep(0)) {
+        const unsigned long long now = *(volatile unsigned long long *)watched;
+        if (now == original) continue;
+        LARGE_INTEGER q; QueryPerformanceCounter(&q);
+        fprintf(stderr, "WATCH: value became %016llx at tick %lld\n", now, (long long)q.QuadPart);
+        fflush(stderr);
+        return 0;
+    }
+}
+static void watch_mutex(const void *handle, GuestMutex *mutex) {
+    const char *wanted = getenv("ORDER1886_WATCH_MUTEX");
+    if (!wanted || watched || ((uintptr_t)handle & 0xffffffff) != strtoull(wanted, NULL, 16)) return;
+    watched = *(uintptr_t *)&mutex->native;
+    fprintf(stderr, "WATCH: mutex object %p = %016llx\n", (void *)watched, *(unsigned long long *)watched);
+    AddVectoredExceptionHandler(1, watch_report);
+    CloseHandle(CreateThread(NULL, 0, watch_threads, NULL, 0, NULL));
+    while (!watch_ready) Sleep(0); /* this thread is suspended and armed from there */
+}
+#else
+static void watch_mutex(const void *handle, GuestMutex *mutex) { (void)handle; (void)mutex; }
+#endif
 static pthread_mutex_t static_init = PTHREAD_MUTEX_INITIALIZER;
 /* Statically initialized handles (0/1) are created once, even under contention. */
 static int32_t ensure_mutex(GuestMutex **mutex) {
@@ -72,7 +158,10 @@ static int32_t ensure_mutex(GuestMutex **mutex) {
     if ((uintptr_t)*mutex < 2) {
         GuestMutex *created_mutex = NULL;
         e = mutex_init(&created_mutex, NULL, NULL);
-        if (!e) __atomic_store_n(mutex, created_mutex, __ATOMIC_RELEASE);
+        if (!e) {
+            watch_mutex(mutex, created_mutex);
+            __atomic_store_n(mutex, created_mutex, __ATOMIC_RELEASE);
+        }
     }
     pthread_mutex_unlock(&static_init);
     return e;

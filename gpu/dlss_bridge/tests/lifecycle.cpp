@@ -1,13 +1,23 @@
-#include "../../shim/order1886_upscale.h"
+#include "../../shim/order1886_nr.h"
+#include "../ngx_session.h"
+#include <windows.h>
 #include <nvsdk_ngx_helpers_vk.h>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <string>
 
 extern "C" OrderUpscaleStatus order1886_dlss_get_api(uint32_t, OrderUpscaleProviderApi*) noexcept;
+extern "C" OrderUpscaleStatus order1886_dlss_prepare(void*,VkCommandBuffer,char*,size_t) noexcept;
+extern "C" OrderUpscaleStatus order1886_nr_create(const OrderUpscaleDevice*,uint32_t,uint32_t,
+    OrderNrCapability*,void**,char*,size_t) noexcept;
 namespace {
 int Creates{}, Evaluations{}, Releases{}, Shutdowns{}, Barriers{}, LastReset{};
 bool FailCreate{}, FailEvaluate{};
+// What the fake NGX and Vulkan loader say about the optional feature (frame generation).
+NVSDK_NGX_Result RequirementResult = NVSDK_NGX_Result_Success;
+int Support{}, RequirementCalls{};
+bool OfferOptional = true;
 void Check(bool value, const char* message) {
     if (!value) { std::cerr << message << '\n'; std::exit(1); }
 }
@@ -112,16 +122,105 @@ NVSDK_NGX_Result NVSDK_CONV NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirem
 }
 NVSDK_NGX_Result NVSDK_CONV NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements(VkInstance,
     VkPhysicalDevice, const NVSDK_NGX_FeatureDiscoveryInfo* info, uint32_t* count, VkExtensionProperties** properties) {
-    return NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(info,count,properties);
+    static VkExtensionProperties required[] = {{"VK_TEST_super_resolution", 1}};
+    static VkExtensionProperties optional[] = {{"VK_TEST_generation", 1}};
+    const bool generation = info->FeatureID == NVSDK_NGX_Feature_FrameGeneration;
+    *count = 1; *properties = generation ? optional : required;
+    return NVSDK_NGX_Result_Success;
+}
+NVSDK_NGX_Result NVSDK_CONV NVSDK_NGX_VULKAN_GetFeatureRequirements(VkInstance, VkPhysicalDevice,
+    const NVSDK_NGX_FeatureDiscoveryInfo* info, NVSDK_NGX_FeatureRequirement* requirement) {
+    Check(info->FeatureID != NVSDK_NGX_Feature_SuperSampling, "super resolution gated by a requirement");
+    ++RequirementCalls;
+    requirement->FeatureSupported = NVSDK_NGX_Feature_Support_Result(Support);
+    return RequirementResult;
+}
+}
+
+namespace {
+VKAPI_ATTR VkResult VKAPI_CALL DeviceExtensionList(VkPhysicalDevice, const char*, uint32_t* count,
+                                                  VkExtensionProperties* properties) {
+    const VkExtensionProperties all[] = {{"VK_TEST_super_resolution", 1}, {"VK_TEST_generation", 1}};
+    const uint32_t offered = OfferOptional ? 2 : 1;
+    if (properties) std::memcpy(properties, all, offered * sizeof(all[0]));
+    *count = offered;
+    return VK_SUCCESS;
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LoaderFunction(VkInstance, const char* name) {
+    return !std::strcmp(name, "vkEnumerateDeviceExtensionProperties")
+        ? reinterpret_cast<PFN_vkVoidFunction>(DeviceExtensionList) : nullptr;
+}
+// The device extensions the provider asks for, as one string.
+std::string Requested(const OrderUpscaleProviderApi& api) {
+    uint32_t count{};
+    const char* const* names{};
+    char error[128]{};
+    Check(api.required_device_extensions(reinterpret_cast<VkInstance>(1), reinterpret_cast<VkPhysicalDevice>(1),
+              &count, &names, error, sizeof(error)) == ORDER_UPSCALE_OK, "extension query failed");
+    std::string all;
+    for (uint32_t n = 0; n < count; ++n) all += std::string(names[n]) + ";";
+    return all;
+}
+void ExtensionGuard(const OrderUpscaleProviderApi& api) {
+    const std::string both = "VK_TEST_super_resolution;VK_TEST_generation;";
+    const std::string alone = "VK_TEST_super_resolution;";
+    order_ngx::Loader = LoaderFunction;
+    SetEnvironmentVariableW(L"ORDER1886_LIVE_SETTINGS", nullptr);
+    SetEnvironmentVariableW(L"ORDER1886_SETTINGS_MENU", nullptr);
+    SetEnvironmentVariableW(L"ORDER1886_FG", nullptr);
+    Check(Requested(api) == alone && !RequirementCalls, "generation asked for without ORDER1886_FG");
+    SetEnvironmentVariableW(L"ORDER1886_FG", L"0");
+    Check(Requested(api) == alone, "ORDER1886_FG=0 with nothing to switch it on asked for extensions");
+    SetEnvironmentVariableW(L"ORDER1886_LIVE_SETTINGS", L"C:\\live.txt");
+    Check(Requested(api) == both, "live settings can switch generation on: extensions missing");
+    SetEnvironmentVariableW(L"ORDER1886_LIVE_SETTINGS", nullptr);
+    SetEnvironmentVariableW(L"ORDER1886_SETTINGS_MENU", L"1");
+    Check(Requested(api) == both, "the menu can switch generation on: extensions missing");
+    SetEnvironmentVariableW(L"ORDER1886_SETTINGS_MENU", nullptr);
+    SetEnvironmentVariableW(L"ORDER1886_FG", L"1");
+    Check(Requested(api) == both, "supported generation left out");
+    for (const int support : {int(NVSDK_NGX_FeatureSupportResult_AdapterUnsupported),
+                              int(NVSDK_NGX_FeatureSupportResult_DriverVersionUnsupported)}) {
+        Support = support;
+        Check(Requested(api) == alone, "unsupported generation was still requested");
+    }
+    // Any other answer keeps the list as it was.
+    Support = NVSDK_NGX_FeatureSupportResult_CheckNotPresent;
+    Check(Requested(api) == both, "an unclear verdict dropped generation");
+    Support = NVSDK_NGX_FeatureSupportResult_AdapterUnsupported;
+    RequirementResult = NVSDK_NGX_Result_FAIL_PlatformError;
+    Check(Requested(api) == both, "a failed requirement query dropped generation");
+    RequirementResult = NVSDK_NGX_Result_Success;
+    Support = 0;
+    OfferOptional = false;
+    Check(Requested(api) == alone, "an extension the device lacks was requested for an optional feature");
+    OfferOptional = true;
+    SetEnvironmentVariableW(L"ORDER1886_FG_PROVIDER", L"fsr");
+    Check(Requested(api) == alone, "DLSS-G extensions requested although FSR generates");
+    SetEnvironmentVariableW(L"ORDER1886_FG_PROVIDER", nullptr);
+    SetEnvironmentVariableW(L"ORDER1886_FG", nullptr);
 }
 }
 
 int main() {
+    // A folder holding a file that is not a listed runtime; read once by the provider.
+    wchar_t temp[MAX_PATH]{};
+    Check(GetTempPathW(MAX_PATH, temp) != 0, "no temporary folder");
+    const std::wstring folder = std::wstring(temp) + L"order-nr-" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const std::wstring fake = folder + L"\\nvngx_dlssnr.dll";
+    const HANDLE file = CreateFileW(fake.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    DWORD written{};
+    Check(file != INVALID_HANDLE_VALUE && WriteFile(file, "not NVIDIA", 10, &written, nullptr),
+          "cannot write the fake runtime");
+    CloseHandle(file);
+    SetEnvironmentVariableW(L"ORDER1886_NR_DIR", folder.c_str());
     OrderUpscaleProviderApi api{};
     Check(order1886_dlss_get_api(ORDER1886_UPSCALE_ABI,&api) == ORDER_UPSCALE_OK, "missing ABI");
     OrderUpscaleDevice device{reinterpret_cast<VkInstance>(1),reinterpret_cast<VkPhysicalDevice>(1),
         reinterpret_cast<VkDevice>(1),InstanceFunction,DeviceFunction,reinterpret_cast<VkQueue>(1),0};
     OrderUpscaleConfig config{1920,1080,3840,2160,ORDER_UPSCALE_HDR};
+    ExtensionGuard(api);
     auto frame = Frame(); char error[256]{};
     for (int scenario = 0; scenario < 2; ++scenario) {
         void* context{};
@@ -142,5 +241,39 @@ int main() {
         api.destroy(context);
     }
     Check(Releases == 4 && Shutdowns == 4, "NGX recovery leaked a feature/context");
+    void* prepared{};
+    Check(api.create(&device,&config,&prepared,error,sizeof(error))==ORDER_UPSCALE_OK,"prepare context failed");
+    const auto created_before=Creates,evaluated_before=Evaluations;
+    Check(order1886_dlss_prepare(prepared,{},error,sizeof(error))==ORDER_UPSCALE_INVALID_ARGUMENT,
+          "null creation command buffer accepted");
+    Check(order1886_dlss_prepare(prepared,frame.command_buffer,error,sizeof(error))==ORDER_UPSCALE_OK && !error[0],
+          "create-only preparation failed");
+    Check(Creates==created_before+1 && Evaluations==evaluated_before,"preparation evaluated a fabricated frame");
+    Check(order1886_dlss_prepare(prepared,frame.command_buffer,error,sizeof(error))==ORDER_UPSCALE_OK &&
+          Creates==created_before+1,"idempotent prepare re-created feature");
+    frame.reset_history=0;
+    Check(api.dispatch(prepared,&frame,error,sizeof(error))==ORDER_UPSCALE_OK && LastReset==1,
+          "preparation consumed first-real-frame history reset");
+    Check(Creates==created_before+1 && Evaluations==evaluated_before+1,"first real frame re-created prepared feature");
+    Check(api.dispatch(prepared,&frame,error,sizeof(error))==ORDER_UPSCALE_OK && LastReset==0,
+          "second real frame did not retain ordinary temporal history");
+    api.destroy(prepared);
+    prepared=nullptr;
+    Check(api.create(&device,&config,&prepared,error,sizeof(error))==ORDER_UPSCALE_OK,"failure prepare context failed");
+    FailCreate=true;
+    Check(order1886_dlss_prepare(prepared,frame.command_buffer,error,sizeof(error))==ORDER_UPSCALE_BACKEND_ERROR,
+          "failed create-only recording was accepted");
+    FailCreate=false;
+    Check(api.dispatch(prepared,&frame,error,sizeof(error))==ORDER_UPSCALE_BACKEND_ERROR,
+          "failed prepare context reused after discarded recording");
+    api.destroy(prepared);
+    // With an unaccepted file neural rendering is refused before NGX or Vulkan is touched.
+    const auto shutdowns=Shutdowns; void* neural=reinterpret_cast<void*>(1); OrderNrCapability capability{};
+    Check(order1886_nr_create(&device,3840,1600,&capability,&neural,error,sizeof(error))==ORDER_UPSCALE_UNSUPPORTED &&
+          !neural && capability.available==-1 && Shutdowns==shutdowns &&
+          std::string(error).find("not the tested") != std::string::npos,
+          "neural rendering was offered with an unlisted file");
+    DeleteFileW(fake.c_str());
+    RemoveDirectoryW(folder.c_str());
     std::cout << "DLSS lifecycle passed: create/evaluate failures reject retry; recreation succeeds; fake NGX/Vulkan only\n";
 }

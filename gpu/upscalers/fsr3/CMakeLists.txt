@@ -22,8 +22,17 @@ if(NOT MSVC)
     # SDK vk.cpp uses std::lock_guard through an MSVC-only transitive include.
     target_compile_options(ffx_vulkan_fsr3_vk_backend_1_1_4 PRIVATE -include mutex)
 endif()
+if(MINGW)
+    # SDK 1.1.4 relies on MSVC transitive CRT/C++ includes. Supply the MinGW
+    # declarations at this integration boundary without changing the SDK pin.
+    foreach(fsr_target IN ITEMS ffx_vulkan_fsr3_host_1_1_4 ffx_vulkan_fsr3_vk_backend_1_1_4)
+        # Keep this pair together when CMake deduplicates the existing -include.
+        target_compile_options(${fsr_target} PRIVATE
+            "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/fidelityfx_mingw_includes.h\"")
+    endforeach()
+endif()
 
-add_library(order1886_fsr3 SHARED order1886_fsr3.cpp)
+add_library(order1886_fsr3 SHARED order1886_fsr3.cpp order1886_fsr3_fg.cpp)
 target_compile_features(order1886_fsr3 PRIVATE cxx_std_17)
 target_include_directories(order1886_fsr3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../shim")
 target_link_libraries(order1886_fsr3 PRIVATE ffx-vulkan::portable)
@@ -45,6 +54,13 @@ if(ORDER1886_FSR3_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/fsr-vulkan/include"
         "${Vulkan_INCLUDE_DIRS}")
     add_test(NAME order1886_fsr3_contract COMMAND order1886_fsr3_contract)
+    add_executable(order1886_fsr3_fg_contract tests/fg_contract.cpp order1886_fsr3_fg.cpp)
+    target_compile_features(order1886_fsr3_fg_contract PRIVATE cxx_std_17)
+    target_include_directories(order1886_fsr3_fg_contract PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../shim"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/fsr-vulkan/include"
+        "${Vulkan_INCLUDE_DIRS}")
+    add_test(NAME order1886_fsr3_fg_contract COMMAND order1886_fsr3_fg_contract)
     add_executable(order1886_fsr3_load tests/provider_load.cpp)
     target_include_directories(order1886_fsr3_load PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../shim" "${Vulkan_INCLUDE_DIRS}")

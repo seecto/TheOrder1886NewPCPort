@@ -95,6 +95,23 @@ class ResolutionPreparationTests(unittest.TestCase):
             allowed |= set(range(start + rva + at, start + rva + at + 4))
         self.assertLessEqual(changed, allowed)
 
+    def test_four_samples_grow_only_the_stack_and_heap_at_the_original_size(self):
+        boot = self.base / 'derived.bin'
+        start = fixture(boot)
+        result = resolution.apply_prepared(boot, resolution.validate_source(self.source, 1920, METADATA, msaa=4))
+        after = boot.read_bytes()
+        self.assertTrue(result['applied'])
+        for rva, expected in ((resolution.BRANCH_RVA, resolution.EXPECTED_BRANCH), *resolution.STORES, *resolution.SCENE):
+            self.assertEqual(after[start + rva:start + rva + len(expected)], expected)
+        self.assertEqual(resolution.stack(1920, msaa=4)['a'], resolution.STACK['a'] + resolution.MSAA4_EXTRA)
+        for rva, _, at in resolution.HEAP_SITES:
+            self.assertEqual(after[start + rva + at:start + rva + at + 4],
+                             struct.pack('<I', resolution.HEAP_SIZE + resolution.MSAA4_EXTRA))
+        self.assertFalse(resolution.apply_prepared(self.base / 'absent.bin',
+                                                  resolution.validate_source(self.source, 1920, {}))['applied'])
+        with self.assertRaises(ValueError):
+            resolution.validate_msaa(8)
+
     def test_bad_signature_and_reapplication_preserve_derived_file(self):
         boot = self.base / 'derived.bin'
         start = fixture(boot)

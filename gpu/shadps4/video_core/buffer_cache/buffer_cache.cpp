@@ -22,6 +22,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/texture_cache/hdr_transfer_trace.h"
 #include "video_core/texture_cache/texture_cache.h"
 
 #include <vk_mem_alloc.h>
@@ -93,6 +94,26 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         FindMemoryType(instance.GetMemoryProperties(), vk::MemoryPropertyFlagBits::eDeviceLocal,
                        reqs.memoryTypeBits)
             .value();
+    const auto& memory_props = instance.GetMemoryProperties();
+    const auto heap_of = [&](u32 type) { return memory_props.memoryTypes[type].heapIndex; };
+    arena_other_types =
+        OomFallback::OtherHeapTypes(reqs.memoryTypeBits, arena_memory_type_index, heap_of);
+    const char* const asked = std::getenv("ORDER1886_VRAM_RESERVE_MB");
+    const u64 reserve_size = OomFallback::ReserveSize(
+        asked ? std::strtoull(asked, nullptr, 10) : 0,
+        memory_props.memoryHeaps[heap_of(arena_memory_type_index)].size, block_size);
+    if (reserve_size != 0) {
+        const auto [result, memory] = device.allocateMemory(vk::MemoryAllocateInfo{
+            .allocationSize = reserve_size,
+            .memoryTypeIndex = arena_memory_type_index,
+        });
+        if (result == vk::Result::eSuccess) {
+            reserve_memory = memory;
+            reserve.size = reserve_size;
+            LOG_INFO(Render_Vulkan, "Keeping {} MiB of video memory for game memory",
+                     reserve_size >> 20);
+        }
+    }
 
     const u64 bda_pagetable_size =
         (blocks_per_arena_page * num_arena_pages) * sizeof(vk::DeviceAddress);
@@ -234,7 +255,8 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
                 std::scoped_lock lock{gpu_ranges_mutex};
                 on_gpu = gpu_modified_ranges.Intersects(device_addr, size);
             }
-            if (!on_gpu && !SynchronizedPage(device_addr, size) &&
+            // Registered pages: the newest completed copy, else the synchronous path below.
+            if (!on_gpu && (!SynchronizedPage(device_addr, size) || DeliverSunCopies()) &&
                 DeferReadback(arena, window_start, window_end - window_start)) {
                 memory_tracker->MarkRegionAsCpuModified(device_addr, size);
                 return;
@@ -318,6 +340,65 @@ void BufferCache::KeepPageSynchronized(VAddr device_addr, u64 size, u64 pgm_hash
     }
 }
 
+void BufferCache::RecordSunCopies() {
+    static const bool wait = [] {
+        const char* env = std::getenv("ORDER1886_SUN_SYNC");
+        return env && std::string_view{env} == "wait";
+    }();
+    if (wait) {
+        return;
+    }
+    std::scoped_lock lock{synchronized_mutex};
+    // Completed batches older than the newest completed one are no longer needed.
+    while (sun_batches.size() > 1 && scheduler.IsFree(sun_batches[1].tick)) {
+        staging_pool.FreeDeferred(sun_batches.front().staging);
+        sun_batches.pop_front();
+    }
+    constexpr size_t MaxBatches = 16; // a stalled GPU must not grow the queue without limit
+    if (sun_batches.size() >= MaxBatches) {
+        return;
+    }
+    u64 total = 0;
+    synchronized_ranges.ForEach(
+        [&](VAddr start, VAddr end) { total += Common::AlignUp(end - start, 16); });
+    if (total == 0) {
+        return;
+    }
+    SunBatch batch{};
+    batch.staging = staging_pool.Request(total, MemoryType::HostCached, 0, true);
+    u64 offset = 0;
+    synchronized_ranges.ForEach([&](VAddr start, VAddr end) {
+        const u64 size = end - start;
+        const auto* arena = GetArena(start >> block_shift, (end - 1) >> block_shift);
+        runtime.CopyBuffer(arena, batch.staging.buffer,
+                           std::array{vk::BufferCopy{start - arena->cpu_addr,
+                                                     batch.staging.offset + offset, size}});
+        batch.items.push_back({start, size, offset});
+        offset += Common::AlignUp(size, 16);
+    });
+    batch.tick = scheduler.CurrentTick();
+    sun_batches.push_back(std::move(batch));
+}
+
+bool BufferCache::DeliverSunCopies() {
+    std::scoped_lock lock{synchronized_mutex};
+    const SunBatch* newest = nullptr;
+    for (const auto& batch : sun_batches) {
+        if (scheduler.IsFree(batch.tick)) {
+            newest = &batch;
+        }
+    }
+    if (!newest) {
+        return false;
+    }
+    newest->staging.buffer->Invalidate(newest->staging.offset, newest->staging.size);
+    for (const auto& item : newest->items) {
+        memory->TryWriteBacking(reinterpret_cast<void*>(item.addr),
+                                newest->staging.mapped + item.staging_offset, item.size);
+    }
+    return true;
+}
+
 bool BufferCache::SynchronizedPage(VAddr addr, u64 size) {
     const VAddr start = Common::AlignDown(addr, 4_KB);
     const VAddr end = Common::AlignUp(addr + size, 4_KB);
@@ -327,7 +408,7 @@ bool BufferCache::SynchronizedPage(VAddr addr, u64 size) {
     }
     static std::atomic<u32> hits{0};
     if (hits.fetch_add(1) < 16) {
-        std::printf("Readback sync: CPU write at %#llx, not deferred\n",
+        std::printf("Readback sync: CPU write at %#llx\n",
                     static_cast<unsigned long long>(addr));
         std::fflush(stdout);
     }
@@ -661,7 +742,12 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
 
 std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_addr, u32 size) {
     texture_cache.ResolveReadbacks(device_addr, size, true, ReadbackSource::BufferForImage);
-    if (IsRegionGpuModified(device_addr, size)) {
+    const bool gpu = IsRegionGpuModified(device_addr, size);
+    if (size == 3840u * 1600u * 8u && HdrTransferTrace::Enabled()) {
+        HdrTransferTrace::Record(gpu ? "arena" : "host", scheduler.CurrentTick(), device_addr,
+                                 size, 0);
+    }
+    if (gpu) {
         return ObtainBuffer(device_addr, size, false);
     }
     const auto staging = staging_pool.Request(size, VideoCore::MemoryType::HostUncached,
@@ -781,17 +867,35 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
     Ps4Stats::Timer timer{Ps4Stats::t_resident};
 
-    const vk::MemoryAllocateInfo alloc_info = {
-        .allocationSize = resident_blocks << block_shift,
-        .memoryTypeIndex = arena_memory_type_index,
-    };
-    const auto device_memory = Vulkan::Check(instance.GetDevice().allocateMemory(alloc_info));
+    const u64 backing_size = u64{resident_blocks} << block_shift;
+    vk::DeviceMemory device_memory{};
+    const auto placement = OomFallback::Place(
+        backing_size, arena_memory_type_index, arena_other_types, reserve, [&](u32 type) {
+            const auto [result, memory] = instance.GetDevice().allocateMemory(
+                vk::MemoryAllocateInfo{.allocationSize = backing_size, .memoryTypeIndex = type});
+            if (result == vk::Result::eErrorOutOfDeviceMemory ||
+                result == vk::Result::eErrorOutOfHostMemory) {
+                return false;
+            }
+            Vulkan::Check(result);
+            device_memory = memory;
+            return true;
+        });
+    ASSERT_MSG(placement, "Out of video memory: no room for {} MiB of game memory",
+               backing_size >> 20);
+    if (placement->from_reserve) {
+        device_memory = reserve_memory;
+        LOG_WARNING(Render, "Video memory full: game memory from the reserve ({} of {} MiB used)",
+                    reserve.used >> 20, reserve.size >> 20);
+    } else if (placement->type != arena_memory_type_index) {
+        LOG_WARNING(Render, "Video memory full: game memory in system memory");
+    }
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
         staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
 
-    u64 memory_offset{};
+    u64 memory_offset = placement->offset;
     ArenaBinds* binds = BindsForArena(arena);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
@@ -827,6 +931,52 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
 
 bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size,
                                     bool is_written, bool is_texel_buffer) {
+    // The game binds whole dynamic heaps (4 MiB) while its CPU fills them for the next frame.
+    // The commands of a submission cannot depend on what the guest writes after submitting it,
+    // so a binding is brought up to date once per submission (or passed wait): later writes stay
+    // marked for the next one. Each upload ends the render pass.
+    static const bool once = [] {
+        const char* env = std::getenv("ORDER1886_SUBMISSION_UPLOADS");
+        return !env || env[0] != '0';
+    }();
+    if (once && !is_written && memory_tracker->IsRegionCpuModified(device_addr, size)) {
+        constexpr u64 Page = 4_KB;
+        const VAddr begin = Common::AlignDown(device_addr, Page);
+        const VAddr end = Common::AlignUp(device_addr + size, Page);
+        boost::container::small_vector<std::pair<VAddr, u64>, 4> gaps;
+        const u64 epoch = guest_sync_epoch.load(std::memory_order_acquire);
+        {
+            std::scoped_lock lock{synced_mutex};
+            if (synced_epoch != epoch) {
+                synced_ranges.Clear();
+                synced_epoch = epoch;
+            }
+            synced_ranges.ForEachNotInRange(begin, end - begin, [&](VAddr address, u64 bytes) {
+                gaps.emplace_back(address, bytes);
+            });
+        }
+        for (const auto& [address, bytes] : gaps) {
+            const VAddr from = std::max(address, device_addr);
+            UploadGuestWrites(arena, from, u32(std::min(address + bytes, device_addr + size) - from),
+                              false);
+        }
+        if (!gaps.empty()) {
+            std::scoped_lock lock{synced_mutex};
+            if (synced_epoch == epoch) {
+                synced_ranges.Add(begin, end - begin);
+            }
+        }
+    } else {
+        UploadGuestWrites(arena, device_addr, size, is_written);
+    }
+    if (is_texel_buffer && !is_written) {
+        return SynchronizeMemoryFromImage(arena, device_addr, size);
+    }
+    return false;
+}
+
+void BufferCache::UploadGuestWrites(const Buffer* arena, VAddr device_addr, u32 size,
+                                    bool is_written) {
     boost::container::small_vector<vk::BufferCopy, 4> copies;
     size_t total_size_bytes{};
     const Buffer* src_buffer{};
@@ -857,10 +1007,6 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
     if (src_buffer) {
         runtime.CopyBuffer(src_buffer, arena, copies);
     }
-    if (is_texel_buffer && !is_written) {
-        return SynchronizeMemoryFromImage(arena, device_addr, size);
-    }
-    return false;
 }
 
 const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::BufferCopy> copies,
@@ -1000,6 +1146,7 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
         return false;
     }
     auto& tile_manager = texture_cache.GetTileManager();
+    HdrTransferTrace::Target("download-texel", scheduler.CurrentTick(), image, size);
     tile_manager.TileImage(image, buffer_copies, arena, arena_offset);
     return true;
 }
@@ -1038,6 +1185,8 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
 
     info.AddWait(signal_sema, signal_tick);
     auto submit_result = instance.GetSparseQueue().bindSparse(sparse_info);
+    if (submit_result == vk::Result::eErrorDeviceLost)
+        instance.ReportDeviceFault(submit_result, "sparse queue bind");
     ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
 
     pending_binds.clear();

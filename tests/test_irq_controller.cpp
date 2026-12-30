@@ -50,5 +50,23 @@ int main() {
         }
     }
     assert(handled.load() >= 2000 * int(std::size(ids)));
+    // The tracing correlation travels in the existing callback capture, not a reused
+    // guest buffer index or a thread-local value sampled when the IRQ eventually fires.
+    {
+        Platform::IrqController irq;
+        std::vector<uint64_t> observed;
+        for (uint64_t request = 1; request <= 3; ++request) {
+            constexpr uint32_t reused_buffer = 2;
+            irq.RegisterOnce(InterruptId::GfxFlip, [&, request](InterruptId) {
+                assert(reused_buffer == 2);
+                observed.push_back(request);
+            });
+        }
+        assert(observed.empty());
+        for (int i = 0; i < 3; ++i) irq.Signal(InterruptId::GfxFlip);
+        assert((observed == std::vector<uint64_t>{1, 2, 3}));
+        irq.Signal(InterruptId::GfxFlip);
+        assert(observed.size() == 3);
+    }
     std::puts("PASS: IRQ controller survives concurrent first use");
 }

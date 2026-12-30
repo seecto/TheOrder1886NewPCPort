@@ -1,0 +1,1296 @@
+{
+ "hint": "Not yet supported for The Order",
+ "commands": [
+  "bootstrap",
+  "finish_close",
+  "hardware_info",
+  "load_settings",
+  "save_settings",
+  "save_config",
+  "order_releases",
+  "order_values",
+  "order_start",
+  "order_running", "order_profiles", "edit_profile", "export_profile",
+  "order_hardware", "order_runtimes", "order_runtime", "order_runtime_cancel", "order_folders", "order_set_folder", "order_open_folder", "order_clean_shaders", "order_build", "order_versions", "order_select_version", "order_stop", "order_support"
+ ],
+ "settings": {
+  "dlss5": [
+   "off",
+   "builtin"
+  ],
+  "neural_rendering": [
+   "off",
+   "on"
+  ],
+  "neural_rendering_style": [
+   "default",
+   "standard",
+   "cinematic"
+  ],
+  "neural_rendering_strength": [
+   "default",
+   "80%",
+   "60%",
+   "40%",
+   "20%"
+  ],
+  "neural_rendering_detail": [
+   "default",
+   "75%",
+   "50%",
+   "25%",
+   "0%"
+  ],
+  "neural_rendering_scale": [
+   "default",
+   "75%",
+   "50%",
+   "25%"
+  ],
+  "neural_rendering_passes": [
+   "default",
+   "2x",
+   "3x"
+  ],
+  "neural_rendering_local_tone": [
+   "default",
+   "25%",
+   "50%",
+   "75%",
+   "100%"
+  ],
+  "neural_rendering_skin_detail": [
+   "default",
+   "0%",
+   "25%",
+   "50%",
+   "75%",
+   "100%"
+  ],
+  "neural_rendering_auto_mask": [
+   "default",
+   "off"
+  ],
+  "neural_rendering_preset": [
+   "default",
+   "A",
+   "B"
+  ],
+  "display_mode": [
+   "borderless",
+   "windowed"
+  ],
+  "vsync": [
+   "on",
+   "off"
+  ],
+  "frame_rate": [
+   "30",
+   "40",
+   "60",
+   "120"
+  ],
+  "resolution": [
+   "1280x720",
+   "1920x1080",
+   "2560x1440",
+   "3840x2160"
+  ],
+  "upscaler": [
+   "off",
+   "dlss",
+   "fsr",
+   "auto"
+  ],
+  "upscaler_mode": [
+   "native",
+   "quality",
+   "balanced",
+   "performance",
+   "ultra performance"
+  ],
+  "dlssPreset": [
+   "J",
+   "K",
+   "L",
+   "M",
+   "auto"
+  ],
+  "reflex": [
+   "off",
+   "on",
+   "boost",
+   "auto"
+  ],
+  "frame_generator": [
+   "dlss",
+   "fsr"
+  ],
+  "frame_generation": [
+   "off",
+   "2x",
+   "3x",
+   "4x"
+  ],
+  "frame_warp": [
+   "off",
+   "on"
+  ],
+  "frame_warp_reach": [
+   "1.0",
+   "1.5",
+   "1.9",
+   "2.5",
+   "3.0",
+   "4.0"
+  ],
+  "upscaler_sharpener": [
+   "rcas",
+   "nis",
+   "cas"
+  ],
+  "upscaler_sharpening": [
+   "off",
+   "0.1",
+   "0.2",
+   "0.3",
+   "0.4",
+   "0.5",
+   "0.6",
+   "0.7",
+   "0.8",
+   "0.9",
+   "1"
+  ],
+  "anisotropic_filtering": [
+   "off",
+   "on"
+  ],
+  "perf_overlay": [
+   "off",
+   "simple",
+   "full"
+  ],
+  "motion_blur": [
+   "off",
+   "low",
+   "medium",
+   "high",
+   "auto"
+  ],
+  "depth_of_field": [
+   "on",
+   "off"
+  ],
+  "useMfgUnlocker": [
+   "off"
+  ],
+  "gameLanguage": [
+   "en-US"
+  ],
+  "allowTearing": [
+   "off"
+  ],
+  "asyncCompute": [
+   "off"
+  ],
+  "dsTriggers": [
+   "off"
+  ],
+  "dsTriggerStrength": [
+   "off"
+  ],
+  "dsHaptics": [
+   "off"
+  ],
+  "dsLightbar": [
+   "off"
+  ],
+  "aspectRatio": [
+   "original",
+   "16:9"
+  ]
+ },
+ "own": [
+  {
+   "key": "ambient_occlusion",
+   "group": "Ambient occlusion",
+   "label": "Ambient occlusion",
+   "desc": "Darkens corners and contact points. The controls below need it on.",
+   "applies": "restart",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "ambient-occlusion"
+  },
+  {
+   "key": "ray_traced_ambient",
+   "group": "Ambient occlusion",
+   "label": "Ray-traced occlusion",
+   "desc": "Occlusion from rays instead of the screen. Takes effect at the next start.",
+   "applies": "restart",
+   "default": "1",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "ray-traced-ambient"
+  },
+  {
+   "key": "ao_power",
+   "group": "Ambient occlusion",
+   "label": "Strength",
+   "desc": "How dark covered places get.",
+   "applies": "live",
+   "default": "1.2",
+   "min": 0.1,
+   "max": 6,
+   "step": 0.1
+  },
+  {
+   "key": "ao_length",
+   "group": "Ambient occlusion",
+   "label": "Ray length (m)",
+   "desc": "How far a surface looks for things covering it.",
+   "applies": "live",
+   "default": "0.6",
+   "min": 0.05,
+   "max": 5,
+   "step": 0.05
+  },
+  {
+   "key": "ao_rays",
+   "group": "Ambient occlusion",
+   "label": "Rays per pixel",
+   "desc": "More is smoother and costs frame rate.",
+   "applies": "live",
+   "default": "2",
+   "min": 1,
+   "max": 16,
+   "step": 1
+  },
+  {
+   "key": "ao_specular",
+   "group": "Ambient occlusion",
+   "label": "Effect on reflections",
+   "desc": "How much shine is dimmed in covered places.",
+   "applies": "live",
+   "default": "0.8",
+   "min": 0,
+   "max": 1,
+   "step": 0.05
+  },
+  {
+   "key": "ao_march",
+   "group": "Ambient occlusion",
+   "label": "Fine detail (m)",
+   "desc": "Contact detail taken from the picture itself.",
+   "applies": "live",
+   "default": "0.08",
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01
+  },
+  {
+   "key": "ao_normals",
+   "group": "Ambient occlusion",
+   "label": "Edge sharpness",
+   "desc": "How strictly smoothing keeps to one surface.",
+   "applies": "live",
+   "default": "32",
+   "min": 1,
+   "max": 128,
+   "step": 1
+  },
+  {
+   "key": "ao_passes",
+   "group": "Ambient occlusion",
+   "label": "Smoothing passes",
+   "desc": "Two is smoother, one is sharper.",
+   "applies": "live",
+   "default": "2",
+   "min": 1,
+   "max": 2,
+   "step": 1
+  },
+  {
+   "key": "ao_radius",
+   "group": "Ambient occlusion",
+   "label": "Fallback radius (m)",
+   "desc": "Used only where the rays have no scene.",
+   "applies": "live",
+   "default": "0.7",
+   "min": 0.05,
+   "max": 5,
+   "step": 0.05
+  },
+  {
+   "key": "reflections",
+   "group": "Reflections",
+   "label": "Screen-space reflections",
+   "desc": "Reflections on wet ground and water.",
+   "applies": "restart",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "reflections"
+  },
+  {
+   "key": "reflection_strength",
+   "group": "Reflections",
+   "label": "Reflection strength",
+   "desc": "0 leaves only the game's own, 1 is full.",
+   "applies": "live",
+   "default": "1",
+   "min": 0,
+   "max": 1,
+   "step": 0.05
+  },
+  {
+   "key": "render_width",
+   "group": "Picture",
+   "label": "Render width",
+   "desc": "The size the game itself draws at.",
+   "applies": "restart",
+   "default": "1920",
+   "choices": [
+    [
+     "1280",
+     "1280 px"
+    ],
+    [
+     "1920",
+     "1920 px"
+    ],
+    [
+     "2560",
+     "2560 px"
+    ],
+    [
+     "3840",
+     "3840 px"
+    ]
+   ],
+   "arg": "render-width"
+  },
+  {
+   "key": "sr_mip_bias",
+   "group": "Upscaling",
+   "label": "Sharper textures when upscaling",
+   "desc": "Textures are read at the detail of the output size. Needs a mode below Native and a release from R03.4. May shimmer.",
+   "applies": "restart",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "sr-mip-bias"
+  },
+  {
+   "key": "sr_motion_repair",
+   "group": "Upscaling",
+   "label": "Camera-turn motion repair",
+   "desc": "The game caps its motion vectors; where they are at the cap, DLSS or FSR get the camera turn instead. Needs a release from R03.4.",
+   "applies": "restart",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "sr-motion-repair"
+  },
+  {
+   "key": "fg_hudless",
+   "group": "Upscaling",
+   "label": "Frame generation: clean HUD",
+   "desc": "Gives DLSS Frame Generation the picture without the HUD too, so the HUD does not drag what is behind it. Needs a release from R03.6.",
+   "applies": "live",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "fg-hudless"
+  },
+  {
+   "key": "shadow_quality",
+   "group": "Picture",
+   "label": "Shadow maps",
+   "desc": "High doubles the shadow map size.",
+   "applies": "restart",
+   "default": "original",
+   "choices": [
+    [
+     "original",
+     "Original"
+    ],
+    [
+     "high",
+     "High"
+    ]
+   ],
+   "arg": "shadow-quality"
+  },
+  {
+   "key": "aspect_ratio",
+   "group": "Picture",
+   "label": "Framing",
+   "desc": "Original keeps the cinematic bars. 16:9 is an experimental patch.",
+   "applies": "restart",
+   "default": "original",
+   "arg": "aspect-ratio",
+   "choices": [
+    [
+     "original",
+     "Original (cinematic)"
+    ],
+    [
+     "16:9",
+     "16:9, experimental"
+    ]
+   ]
+  },
+  {
+   "key": "bar_fill",
+   "group": "Picture",
+   "label": "Framing",
+   "desc": "Original, Zoom or Stretch. 16:9 is in the launcher, under Framing.",
+   "applies": "live",
+   "default": "0",
+   "choices": [["0", "Original"], ["1", "Zoom"], ["2", "Stretch"]]
+  },
+  {
+   "key": "presentation_filter",
+   "group": "Picture",
+   "label": "Output filter",
+   "desc": "How the finished picture is scaled to the output.",
+   "applies": "restart",
+   "default": "fsr1",
+   "arg": "presentation-filter",
+   "choices": [
+    [
+     "linear",
+     "Linear"
+    ],
+    [
+     "fsr1",
+     "FSR 1"
+    ]
+   ]
+  },
+  {
+   "key": "film_grain",
+   "group": "Picture",
+   "label": "Film grain",
+   "desc": "The animated grain over the picture.",
+   "applies": "restart",
+   "default": "on",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "key": "chromatic_aberration",
+   "group": "Picture",
+   "label": "Chromatic aberration",
+   "desc": "Colour fringing toward the lens edges.",
+   "applies": "restart",
+   "default": "on",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "key": "frames_queued",
+   "group": "Performance",
+   "label": "Queued frames",
+   "desc": "Frames the GPU thread may run ahead.",
+   "applies": "live",
+   "default": "1",
+   "choices": [
+    [
+     "1",
+     "1"
+    ],
+    [
+     "2",
+     "2"
+    ],
+    [
+     "0",
+     "Unbounded"
+    ]
+   ],
+   "arg": "frames-queued"
+  },
+  {
+   "key": "mouse_look",
+   "group": "Controls",
+   "label": "Mouse camera",
+   "desc": "Move the camera with the mouse.",
+   "applies": "live",
+   "default": "1",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "mouse-look"
+  },
+  {
+   "key": "mouse_sensitivity",
+   "group": "Controls",
+   "label": "Mouse sensitivity",
+   "desc": "Camera speed in percent.",
+   "applies": "live",
+   "default": "100",
+   "min": 10,
+   "max": 500,
+   "step": 5,
+   "arg": "mouse-sensitivity"
+  },
+  {
+   "key": "mouse_invert_y",
+   "group": "Controls",
+   "label": "Invert vertical camera",
+   "desc": "",
+   "applies": "live",
+   "default": "0",
+   "choices": [
+    [
+     "1",
+     "On"
+    ],
+    [
+     "0",
+     "Off"
+    ]
+   ],
+   "arg": "mouse-invert-y"
+  },
+  {
+   "key": "mash_assist",
+   "group": "Controls",
+   "label": "Button mash assist",
+   "desc": "While the game asks you to press a button repeatedly, each of your presses counts this many times. No effect anywhere else.",
+   "applies": "live",
+   "default": "1",
+   "choices": [["1", "Off"], ["2", "x2"], ["3", "x3"], ["5", "x5"]]
+  },
+  {
+   "key": "button_prompts",
+   "group": "Controls",
+   "label": "Button prompts",
+   "desc": "Buttons shown in prompts and menus. The first start with a new set takes up to a minute.",
+   "applies": "restart",
+   "default": "playstation",
+   "choices": [
+    [
+     "playstation",
+     "PlayStation"
+    ],
+    [
+     "xbox",
+     "Xbox"
+    ],
+    [
+     "keyboard",
+     "Keyboard and mouse"
+    ]
+   ],
+   "arg": "button-prompts"
+  }
+ ],
+ "menu": [
+  {
+   "tab": "Graphics",
+   "group": "Image quality",
+   "key": "upscaler",
+   "label": "Upscaling",
+   "applies": "restart",
+   "desc": "DLSS and FSR replace the game's own anti-aliasing at the size it draws. Auto is DLSS where it can run, else FSR.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "dlss",
+     "DLSS"
+    ],
+    [
+     "fsr",
+     "FSR"
+    ],
+    [
+     "auto",
+     "Auto"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Image quality",
+   "key": "upscaler_sharpening",
+   "label": "Sharpness",
+   "applies": "live",
+   "desc": "Raise it for crisper detail. Too high adds bright halos around edges.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "0.1",
+     "0.1"
+    ],
+    [
+     "0.2",
+     "0.2"
+    ],
+    [
+     "0.3",
+     "0.3"
+    ],
+    [
+     "0.4",
+     "0.4"
+    ],
+    [
+     "0.5",
+     "0.5"
+    ],
+    [
+     "0.6",
+     "0.6"
+    ],
+    [
+     "0.7",
+     "0.7"
+    ],
+    [
+     "0.8",
+     "0.8"
+    ],
+    [
+     "0.9",
+     "0.9"
+    ],
+    [
+     "1",
+     "1"
+    ]
+   ],
+   "slider": true
+  },
+  {
+   "tab": "Graphics",
+   "group": "Image quality",
+   "key": "upscaler_sharpener",
+   "label": "Sharpening filter",
+   "applies": "live",
+   "desc": "RCAS looks natural, NIS sharpens edges, CAS adds local contrast (release R03.5 or later). Used when Sharpness is on.",
+   "choices": [
+    [
+     "rcas",
+     "RCAS"
+    ],
+    [
+     "nis",
+     "NIS"
+    ],
+    [
+     "cas",
+     "CAS"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Detail",
+   "key": "anisotropic_filtering",
+   "label": "16x anisotropic filtering",
+   "applies": "restart",
+   "desc": "Keeps floors and walls sharp at a low angle.",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Effects",
+   "key": "motion_blur",
+   "label": "Motion blur",
+   "applies": "restart",
+   "desc": "The camera and object motion blur. Auto is the game's amount, divided by the frame generation multiplier while generated frames are shown; Low and Medium are the port's own 25% and 50%.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "low",
+     "Low"
+    ],
+    [
+     "medium",
+     "Medium"
+    ],
+    [
+     "high",
+     "High"
+    ],
+    [
+     "auto",
+     "Auto"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Effects",
+   "key": "depth_of_field",
+   "label": "Depth of field",
+   "applies": "restart",
+   "desc": "The out-of-focus blur of cutscenes and aiming.",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "resolution",
+   "label": "Resolution",
+   "applies": "restart",
+   "desc": "The size the game draws and shows.",
+   "choices": [
+    [
+     "1280x720",
+     "1280×720"
+    ],
+    [
+     "1920x1080",
+     "1920×1080"
+    ],
+    [
+     "2560x1440",
+     "2560×1440"
+    ],
+    [
+     "3840x2160",
+     "3840×2160"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "display_mode",
+   "label": "Window mode",
+   "applies": "live",
+   "desc": "Borderless fills the monitor.",
+   "choices": [
+    [
+     "borderless",
+     "Borderless"
+    ],
+    [
+     "windowed",
+     "Windowed"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "vsync",
+   "label": "VSync",
+   "applies": "live",
+   "desc": "Synchronise the picture with the display.",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "frame_rate",
+   "label": "Frame-rate cap",
+   "applies": "live",
+   "desc": "Holds the game at or below this rate.",
+   "choices": [
+    [
+     "30",
+     "30"
+    ],
+    [
+     "40",
+     "40"
+    ],
+    [
+     "60",
+     "60"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "reflex",
+   "label": "NVIDIA Reflex",
+   "applies": "live",
+   "desc": "Lowers input lag. Boost keeps GPU clocks high. Auto is on where the driver offers Reflex.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "on",
+     "On"
+    ],
+    [
+     "boost",
+     "Boost"
+    ],
+    [
+     "auto",
+     "Auto"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "frame_warp",
+   "label": "Reflex 2 Frame Warp",
+   "applies": "live",
+   "desc": "Experimental. Turns each frame to the game's newest camera just before it is shown. Needs DLSS, an RTX card and a release from R03.6; not with frame generation.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "on",
+     "On"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Screen",
+   "key": "frame_warp_reach",
+   "label": "Frame Warp reach",
+   "applies": "live",
+   "desc": "Most degrees Frame Warp turns a frame. Above 1.9 uses NVIDIA's kernel for larger turns.",
+   "choices": [
+    [
+     "1.0",
+     "1.0"
+    ],
+    [
+     "1.5",
+     "1.5"
+    ],
+    [
+     "1.9",
+     "1.9"
+    ],
+    [
+     "2.5",
+     "2.5"
+    ],
+    [
+     "3.0",
+     "3.0"
+    ],
+    [
+     "4.0",
+     "4.0"
+    ]
+   ]
+  },
+  {
+   "tab": "Display",
+   "group": "Overlays",
+   "key": "perf_overlay",
+   "label": "Performance overlay",
+   "applies": "live",
+   "desc": "Frame rate and timings on screen.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "simple",
+     "Simple"
+    ],
+    [
+     "full",
+     "Full"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Frame generation",
+   "key": "frame_generation",
+   "label": "DLSS Frame Generation",
+   "applies": "live",
+   "desc": "Generated frames between two real ones, with Reflex on; they are not frame rate. In testing, generating from 40 real frames a second or fewer made thin objects vibrate when the camera moved. Needs DLSS, an RTX 40 or later and a release from R03.3; 3x and 4x need an RTX 50 and R03.5.",
+   "choices": [
+    [
+     "off",
+     "Off"
+    ],
+    [
+     "2x",
+     "2x"
+    ],
+    [
+     "3x",
+     "3x"
+    ],
+    [
+     "4x",
+     "4x"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering",
+   "label": "DLSS 5 neural rendering",
+   "applies": "live",
+   "desc": "AI relighting of the picture, about 5 to 11 ms of GPU on an RTX 5080 and 1 GB of video memory. Needs DLSS, a release from R03.2 and a GeForce RTX 50, or the community openNR runtime on RTX 20 to 40 (experimental).",
+   "choices": [
+    [
+     "on",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_strength",
+   "label": "Strength",
+   "applies": "live",
+   "desc": "How much of the neural picture is blended in.",
+   "choices": [
+    [
+     "default",
+     "100%"
+    ],
+    [
+     "80%",
+     "80%"
+    ],
+    [
+     "60%",
+     "60%"
+    ],
+    [
+     "40%",
+     "40%"
+    ],
+    [
+     "20%",
+     "20%"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_style",
+   "label": "Style",
+   "applies": "live",
+   "desc": "Natural keeps the exposure and colours; the others add contrast.",
+   "choices": [
+    [
+     "default",
+     "Natural"
+    ],
+    [
+     "standard",
+     "Standard"
+    ],
+    [
+     "cinematic",
+     "Cinematic"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_detail",
+   "label": "Detail",
+   "applies": "live",
+   "desc": "Fine surface contrast.",
+   "choices": [
+    [
+     "default",
+     "100%"
+    ],
+    [
+     "75%",
+     "75%"
+    ],
+    [
+     "50%",
+     "50%"
+    ],
+    [
+     "25%",
+     "25%"
+    ],
+    [
+     "0%",
+     "0%"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_local_tone",
+   "label": "Local tone",
+   "applies": "live",
+   "desc": "Local contrast and tone changes.",
+   "choices": [
+    [
+     "default",
+     "0%"
+    ],
+    [
+     "25%",
+     "25%"
+    ],
+    [
+     "50%",
+     "50%"
+    ],
+    [
+     "75%",
+     "75%"
+    ],
+    [
+     "100%",
+     "100%"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_skin_detail",
+   "label": "Skin detail",
+   "applies": "live",
+   "desc": "Character skin, apart from the rest.",
+   "choices": [
+    [
+     "default",
+     "Auto"
+    ],
+    [
+     "0%",
+     "0%"
+    ],
+    [
+     "25%",
+     "25%"
+    ],
+    [
+     "50%",
+     "50%"
+    ],
+    [
+     "75%",
+     "75%"
+    ],
+    [
+     "100%",
+     "100%"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_auto_mask",
+   "label": "Automatic mask",
+   "applies": "live",
+   "desc": "The model masks characters and foreground itself.",
+   "choices": [
+    [
+     "default",
+     "On"
+    ],
+    [
+     "off",
+     "Off"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_preset",
+   "label": "Model preset",
+   "applies": "live",
+   "desc": "B is lighter and faster than A. Changing it restarts the model.",
+   "choices": [
+    [
+     "default",
+     "Auto"
+    ],
+    [
+     "A",
+     "A"
+    ],
+    [
+     "B",
+     "B"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_scale",
+   "label": "Model resolution",
+   "applies": "live",
+   "desc": "The size neural rendering works at; its change is carried back to the full picture. Release R03.5 or later.",
+   "choices": [
+    [
+     "default",
+     "100%"
+    ],
+    [
+     "75%",
+     "75%"
+    ],
+    [
+     "50%",
+     "50%"
+    ],
+    [
+     "25%",
+     "25%"
+    ]
+   ]
+  },
+  {
+   "tab": "Graphics",
+   "group": "Neural rendering",
+   "key": "neural_rendering_passes",
+   "label": "Passes",
+   "applies": "live",
+   "desc": "Applies neural rendering again; each pass costs its GPU time and about 1 GB more video memory. Release R03.5 or later.",
+   "choices": [
+    [
+     "default",
+     "1x"
+    ],
+    [
+     "2x",
+     "2x"
+    ],
+    [
+     "3x",
+     "3x"
+    ]
+   ]
+  }
+ ]
+}

@@ -22,6 +22,7 @@
 #include "shader_recompiler/info.h"
 #include "shader_recompiler/recompiler.h"
 #include "shader_recompiler/runtime_info.h"
+#include "shader_recompiler/order_geometry_capture.h"
 #include "ps4_settings.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/cache_storage.h"
@@ -31,6 +32,12 @@
 #include "video_core/renderer_vulkan/vk_draw_prep.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
+#include "video_core/renderer_vulkan/order_compile_diagnostics.h"
+#include "video_core/renderer_vulkan/order_shader_input.h"
+#include "video_core/renderer_vulkan/order_shader_variant.h"
+#include "video_core/renderer_vulkan/order_warmup_options.h"
+#include "video_core/renderer_vulkan/order_recipe_background.h"
+#include "video_core/renderer_vulkan/vk_order_light_dump.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
@@ -215,6 +222,9 @@ const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(PipelineSelection& se
             regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW;
         info.hw.vs.clip_disable = regs.IsClipDisabled();
         info.hw.vs.motion_vectors = sel.motion;
+        info.hw.vs.geometry_capture = Shader::GeometryCapture::Enabled() &&
+                                     instance.IsGeometryCaptureSupported() &&
+                                     AmdGpu::GetParams(regs.vs_program).hash == 0x1077f760;
         break;
     }
     case HwStage::Fragment: {
@@ -324,6 +334,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
                              AmdGpu::Liverpool* liverpool_, u32 sparse_page_shift)
     : instance{instance_}, scheduler{scheduler_}, liverpool{liverpool_},
       desc_heap{instance, scheduler.GetWorkSemaphore(), DescriptorHeapSizes} {
+    if (RecipeBackground::Enabled()) recipe_exit = RecipeBackground::MakeRegisteredGate();
     sel.regs = &liverpool->regs;
     const auto& vk12_props = instance.GetVk12Properties();
     profile = Shader::Profile{
@@ -393,6 +404,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
     ASSERT_MSG(cache_result == vk::Result::eSuccess, "Failed to create pipeline cache: {}",
                vk::to_string(cache_result));
     pipeline_cache = std::move(cache);
+    CompileDiagnostics::live_keys.Start();
     // the compiler threads always exist; Ps4Settings::async_shaders (runtime.ini,
     // ORDER1886_ASYNC_SHADERS) chooses the path at start.
     {
@@ -422,6 +434,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
 PipelineCache::~PipelineCache() {
     StopWarmUp();
     FinishCompilations();
+    FinishRecipeWarmupWorkers();
 }
 
 // shader/pipeline compile time on the GPU thread, reported by ORDER1886_FRAME_STATS.
@@ -508,6 +521,11 @@ bool PipelineCache::QueueShader(Program& program, HwStage stage, SwStage l_stage
             const decltype(release)& release;
             ~Guard() { release(); }
         } guard{release};
+        CompileDiagnostics::AsyncScope async_scope;
+        const auto stage_name = fmt::format("{}", build->info.hw_stage);
+        CompileDiagnostics::ShaderInput(stage_name.c_str(), build->info.pgm_hash, build->code);
+        CompileDiagnostics::Event event{"shader", stage_name.c_str(), build->info.pgm_hash,
+                                       build->initial ? "never_seen_in_process" : "new_specialization"};
         PhaseTimer capture{g_ps4_capture_ns};
         auto [pools, reused] = compiler_pools.Acquire();
         build->pools = std::move(pools);
@@ -528,12 +546,18 @@ bool PipelineCache::QueueShader(Program& program, HwStage stage, SwStage l_stage
         }
         auto spv = Shader::Backend::SPIRV::EmitSPIRV(profile, build->runtime, *build->ir,
                                                     build->binding);
+        event.Translated();
         DumpShader(build->code, build->info.pgm_hash, build->info.hw_stage, build->permutation, "bin");
         DumpShader(spv, build->info.pgm_hash, build->info.hw_stage, build->permutation, "spv");
         auto patch = GetShaderPatch(build->info.pgm_hash, build->info.hw_stage,
                                     build->permutation, "spv");
-        build->module = CompileSPV(patch && EmulatorSettings.IsPatchShaders() ? *patch : spv,
-                                    instance.GetDevice());
+        {
+            CompileDiagnostics::DriverTimer driver;
+            build->module = CompileSPV(patch && EmulatorSettings.IsPatchShaders() ? *patch : spv,
+                                      instance.GetDevice());
+        }
+        if (OrderLightDumpEnabled()) ObserveOrderLightShader(build->info,
+            patch && EmulatorSettings.IsPatchShaders() ? *patch : spv);
         build->binary = std::move(spv);
         build->ir.reset();
         compiler_pools.Recycle(std::move(build->pools));
@@ -544,7 +568,10 @@ bool PipelineCache::QueueShader(Program& program, HwStage stage, SwStage l_stage
     }
     {
         PhaseTimer waiting{g_ps4_guest_wait_ns};
-        guest_reads_done.wait();
+        OrderStalls::MeasureWait<OrderStalls::GuestReads>([&](bool& pending) {
+            pending = guest_reads_done.wait_for(std::chrono::seconds{0}) != std::future_status::ready;
+            guest_reads_done.wait();
+        });
     }
     program.pending = std::move(build);
     pending_programs.push_back(&program);
@@ -581,10 +608,10 @@ void PipelineCache::PublishShaders(bool wait) {
             }
             continue;
         }
-        const auto perm_hash = HashCombine(hash, build->permutation);
+        const auto perm_hash = ShaderVariant::Identity(build->spec, hash, build->binary);
         Vulkan::SetObjectName(instance.GetDevice(), build->module,
                              GetShaderName(build->info.hw_stage, hash, build->permutation));
-        RegisterShaderBinary(std::move(build->binary), hash, build->permutation);
+        RegisterShaderBinary(std::move(build->binary), hash, perm_hash);
         {
             std::unique_lock lock{programs_mutex};
             auto effective_info = std::make_unique<Shader::Info>(std::move(build->info));
@@ -598,7 +625,7 @@ void PipelineCache::PublishShaders(bool wait) {
             build->spec.info = &program->info;
             RegisterShaderMeta(program->info, *effective_info, build->spec.fetch_shader_data, build->spec,
                                perm_hash, build->permutation);
-            program->AddPermut(build->module, std::move(build->spec), std::move(effective_info));
+            program->AddPermut(build->module, std::move(build->spec), std::move(effective_info), perm_hash);
             build->module = nullptr;
             program->pending.reset();
         }
@@ -649,7 +676,9 @@ void PipelineCache::FinishCompilations() {
 }
 
 bool PipelineCache::AsyncCompilation() const {
-    return compiler && Ps4Settings::Get().async_shaders.load(std::memory_order_relaxed);
+    // Prepared playback never skips unknown/pending draws: synchronous fallback is complete.
+    return !WarmupOptions::Blocking() && compiler &&
+           Ps4Settings::Get().async_shaders.load(std::memory_order_relaxed);
 }
 
 void PipelineCache::SeedWorkerCaches() {
@@ -724,6 +753,8 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
     if (prepared) {
         if (const auto* pipeline = TryPreparedPipeline(*prepared)) {
             used_prepared = prepared;
+            if (background) JoinRecipePipeline(prepared->key);
+            NoteLevelPipeline(prepared->key);
             return pipeline;
         }
     }
@@ -734,6 +765,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
         }
         return nullptr;
     }
+    if (background) JoinRecipePipeline(sel.graphics_key);
     if (AsyncCompilation() && !sel.regs->stage_enable.hs_en && !EmulatorSettings.IsShaderCollect()) {
         const auto found = graphics_pipelines.find(sel.graphics_key);
         if (found != graphics_pipelines.end()) {
@@ -757,6 +789,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
             const bool queued = build->job.Start(*compiler, [this, build] {
                 // Only the vertex stage uses fetch-shader guest pointers during pipeline construction.
                 Shader::Gcn::ScopedFetchShaderSnapshot snapshot{build->fetch[u32(SwStage::Vertex)]};
+                CompileDiagnostics::AsyncScope async_scope;
                 PhaseTimer compile{g_ps4_async_ns};
                 auto& s = build->selection;
                 build->pipeline = std::make_unique<GraphicsPipeline>(
@@ -796,6 +829,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
         }
         sel.fetch_shader.reset();
     }
+    if (it->second) NoteLevelPipeline(sel.graphics_key);
     return it->second.get();
 }
 
@@ -806,6 +840,7 @@ const ComputePipeline* PipelineCache::GetComputePipeline() {
     if (!RefreshComputeKey()) {
         return nullptr;
     }
+    if (background) JoinRecipePipeline(compute_key);
     const auto [it, is_new] = compute_pipelines.try_emplace(compute_key);
     if (is_new) {
         const auto pipeline_hash = std::hash<ComputePipelineKey>{}(compute_key);
@@ -824,6 +859,7 @@ const ComputePipeline* PipelineCache::GetComputePipeline() {
             module_related_pipelines[m].emplace_back(compute_key);
         }
     }
+    if (it->second) NoteLevelPipeline(compute_key);
     return it->second.get();
 }
 
@@ -1093,35 +1129,48 @@ bool PipelineCache::RefreshComputeKey() {
 
 vk::ShaderModule PipelineCache::CompileModule(Shader::Info& info, Shader::RuntimeInfo& runtime_info,
                                               const std::span<const u32>& code, size_t perm_idx,
-                                              Shader::Backend::Bindings& binding) {
+                                              Shader::Backend::Bindings& binding, std::vector<u32>& binary) {
     LOG_INFO(Render_Vulkan, "Compiling {} shader {:#x} {}", info.hw_stage, info.pgm_hash,
              perm_idx != 0 ? "(permutation)" : "");
     DumpShader(code, info.pgm_hash, info.hw_stage, perm_idx, "bin");
     CompileTimer timer;
+    const auto stage_name = fmt::format("{}", info.hw_stage);
+    CompileDiagnostics::ShaderInput(stage_name.c_str(), info.pgm_hash, code);
+    CompileDiagnostics::Event event{"shader", stage_name.c_str(), info.pgm_hash,
+                                    perm_idx ? "new_specialization" : "never_seen_in_process"};
 
     const auto ir_program = Shader::TranslateProgram(code, pools, info, runtime_info, profile);
     auto spv = Shader::Backend::SPIRV::EmitSPIRV(profile, runtime_info, ir_program, binding);
+    event.Translated();
     DumpShader(spv, info.pgm_hash, info.hw_stage, perm_idx, "spv");
 
     vk::ShaderModule module;
 
     auto patch = GetShaderPatch(info.pgm_hash, info.hw_stage, perm_idx, "spv");
     const bool is_patched = patch && EmulatorSettings.IsPatchShaders();
+    // The emitted shader is stored even when a patch supplies the active module.
+    if (info.sw_stage == SwStage::Compute &&
+        (!ValidateComputeSPV(spv, instance, "live", info.pgm_hash) ||
+         (is_patched && !ValidateComputeSPV(*patch, instance, "patch", info.pgm_hash)))) {
+        return {};
+    }
     if (is_patched) {
+        CompileDiagnostics::DriverTimer driver;
         LOG_INFO(Loader, "Loaded patch for {} shader {:#x}", info.hw_stage, info.pgm_hash);
         module = CompileSPV(*patch, instance.GetDevice());
     } else {
+        CompileDiagnostics::DriverTimer driver;
         module = CompileSPV(spv, instance.GetDevice());
     }
 
-    RegisterShaderBinary(std::move(spv), info.pgm_hash, perm_idx);
-
+    if (OrderLightDumpEnabled()) ObserveOrderLightShader(info, is_patched ? *patch : spv);
     const auto name = GetShaderName(info.hw_stage, info.pgm_hash, perm_idx);
     Vulkan::SetObjectName(instance.GetDevice(), module, name);
     if (EmulatorSettings.IsShaderCollect()) {
         DebugState.CollectShader(name, info.sw_stage, module, spv, code,
                                  patch ? *patch : std::span<const u32>{}, is_patched);
     }
+    binary = std::move(spv);
     return module;
 }
 
@@ -1177,7 +1226,7 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
             {program, effective_identity, params.hash, hw_stage, effective_info.pgm_base,
              &effective_info.flattened_ud_buf});
         return std::make_tuple(&effective_info, it->module, it->spec.fetch_shader_data,
-                               HashCombine(params.hash, perm_idx));
+                               it->variant_hash);
     }
 
     auto it_pgm = program_cache.find(params.hash); // this thread is the only writer
@@ -1187,7 +1236,9 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
     if (!compile_async && it_pgm != program_cache.end() && it_pgm->second->pending) {
         {
             PhaseTimer waiting{g_ps4_compile_wait_ns};
-            it_pgm->second->pending->job.Wait();
+            OrderStalls::MeasureWait<OrderStalls::PendingShader>([&](bool& pending) {
+                it_pgm->second->pending->job.Wait(&pending);
+            });
         }
         PublishShaders();
     }
@@ -1206,14 +1257,19 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
             return {};
         }
         auto start = binding;
+        std::vector<u32> binary;
         const auto module =
-            CompileModule(new_program->info, runtime_info, params.code, 0, binding);
+            CompileModule(new_program->info, runtime_info, params.code, 0, binding, binary);
+        if (!module) {
+            return {};
+        }
         auto spec = Shader::StageSpecialization(new_program->info, runtime_info, profile, start);
-        const auto perm_hash = HashCombine(params.hash, 0);
+        const auto perm_hash = ShaderVariant::Identity(spec, params.hash, binary);
+        RegisterShaderBinary(std::move(binary), params.hash, perm_hash);
 
         auto effective_info = std::make_unique<Shader::Info>(new_program->info);
         RegisterShaderMeta(new_program->info, *effective_info, spec.fetch_shader_data, spec, perm_hash, 0);
-        new_program->AddPermut(module, std::move(spec), std::move(effective_info));
+        new_program->AddPermut(module, std::move(spec), std::move(effective_info), perm_hash);
         new_program->info_template = std::make_unique<Shader::Info>(new_program->info);
         Program* program = new_program.get();
         {
@@ -1245,7 +1301,7 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
     auto spec = Shader::StageSpecialization(info, runtime_info, profile, binding);
 
     size_t perm_idx = program->modules.size();
-    u64 perm_hash = HashCombine(params.hash, perm_idx);
+    u64 perm_hash{};
 
     vk::ShaderModule module{};
 
@@ -1269,16 +1325,22 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
             return {};
         }
         auto new_info = Shader::Info(hw_stage, sw_stage, params);
-        module = CompileModule(new_info, runtime_info, params.code, perm_idx, binding);
+        std::vector<u32> binary;
+        module = CompileModule(new_info, runtime_info, params.code, perm_idx, binding, binary);
+        if (!module) {
+            return {};
+        }
+        perm_hash = ShaderVariant::Identity(spec, params.hash, binary);
+        RegisterShaderBinary(std::move(binary), params.hash, perm_hash);
 
         auto effective_info = std::make_unique<Shader::Info>(std::move(new_info));
         RegisterShaderMeta(info, *effective_info, spec.fetch_shader_data, spec, perm_hash, perm_idx);
         std::unique_lock lk{programs_mutex};
-        program->AddPermut(module, std::move(spec), std::move(effective_info));
+        program->AddPermut(module, std::move(spec), std::move(effective_info), perm_hash);
     } else {
         module = it->module;
         perm_idx = std::distance(program->modules.begin(), it);
-        perm_hash = HashCombine(params.hash, perm_idx);
+        perm_hash = it->variant_hash;
     }
     auto& effective_info = RefreshPermutationInfo(program->modules[perm_idx], params);
     if (reuse_module) {
@@ -1296,6 +1358,11 @@ std::optional<vk::ShaderModule> PipelineCache::ReplaceShader(vk::ShaderModule mo
     for (const auto& [_, program] : program_cache) {
         for (auto& m : program->modules) {
             if (m.module == module) {
+                if (m.info->sw_stage == SwStage::Compute &&
+                    !ValidateComputeSPV(spv_code, instance, "debug replacement", m.info->pgm_hash,
+                                        m.variant_hash)) {
+                    return std::nullopt;
+                }
                 const auto& d = instance.GetDevice();
                 d.destroyShaderModule(m.module);
                 m.module = CompileSPV(spv_code, d);
@@ -1333,7 +1400,8 @@ void PipelineCache::DumpShader(std::span<const u32> code, u64 hash, Shader::HwSt
     }
 
     using namespace Common::FS;
-    const auto dump_dir = GetUserPath(PathType::ShaderDir) / "dumps";
+    const auto dump_dir = GetUserPath(PathType::ShaderDir) /
+                          (std::string{"dumps"} + Shader::GeometryCapture::CacheSuffix());
     if (!std::filesystem::exists(dump_dir)) {
         std::filesystem::create_directories(dump_dir);
     }
@@ -1345,6 +1413,8 @@ void PipelineCache::DumpShader(std::span<const u32> code, u64 hash, Shader::HwSt
 std::optional<std::vector<u32>> PipelineCache::GetShaderPatch(u64 hash, Shader::HwStage stage,
                                                               size_t perm_idx,
                                                               std::string_view ext) {
+
+    if (Shader::GeometryCapture::Enabled()) return std::nullopt;
 
     using namespace Common::FS;
     const auto patch_dir = GetUserPath(PathType::ShaderDir) / "patch";

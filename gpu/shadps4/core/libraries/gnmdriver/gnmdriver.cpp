@@ -3,6 +3,7 @@
 
 #include "gnm_error.h"
 #include "gnmdriver.h"
+#include "ps4_stage_trace.h"
 
 #include "common/assert.h"
 #include "common/debug.h"
@@ -80,15 +81,18 @@ static VAddr tessellation_factors_ring_addr = -1;
 static constexpr u32 tessellation_offchip_buffer_size = 0x800000u;
 
 static void ResetSubmissionLock(Platform::InterruptId irq) {
+    Ps4StageTrace::Record(Ps4StageTrace::GnmIdleIrq, 0);
     std::unique_lock lock{m_wait_idle};
     submission_lock = 0;
     cv_lock.notify_all();
 }
 
-static void WaitGpuIdle() {
+static void WaitGpuIdle(u32 site = 0, u64 trace_seq = 0) {
     HLE_TRACE;
+    Ps4StageTrace::Record(Ps4StageTrace::GnmWaitIdleBegin, trace_seq, site);
     std::unique_lock lock{m_wait_idle};
     cv_lock.wait(lock, [] { return submission_lock == 0; });
+    Ps4StageTrace::Record(Ps4StageTrace::GnmWaitIdleEnd, trace_seq, site);
 }
 
 // Write a special ending NOP packet with N DWs data block
@@ -313,7 +317,7 @@ void PS4_SYSV_ABI sceGnmDingDong(u32 gnm_vqid, u32 next_offs_dw) {
     }
 
     std::scoped_lock lk{m_submit_lock};
-    WaitGpuIdle();
+    WaitGpuIdle(4);
 
     if (DebugState.ShouldPauseInSubmit()) {
         DebugState.PauseGuestThreads();
@@ -2144,7 +2148,7 @@ int PS4_SYSV_ABI sceGnmSqttWaitForEvent() {
 }
 
 static inline s32 PatchFlipRequest(u32* cmdbuf, u32 size, u32 vo_handle, u32 buf_idx, u32 flip_mode,
-                                   s64 flip_arg, void* unk) {
+                                   s64 flip_arg, void* unk, u64 trace_seq = 0) {
     // check for `prepareFlip` packet
     cmdbuf += size - 64;
     ASSERT_MSG(cmdbuf[0] == 0xc03e1000, "Can't find `prepareFlip` packet");
@@ -2157,7 +2161,7 @@ static inline s32 PatchFlipRequest(u32* cmdbuf, u32 size, u32 vo_handle, u32 buf
     ASSERT_MSG(buf_idx != 0xffff'ffffu, "Invalid VO buffer index");
 
     const s32 flip_result = VideoOut::sceVideoOutSubmitEopFlip(vo_handle, buf_idx, flip_mode,
-                                                               flip_arg, nullptr /*unk*/);
+                                                               flip_arg, nullptr /*unk*/, trace_seq);
     if (flip_result != 0) {
         if (flip_result == 0x80290012) {
             LOG_ERROR(Lib_GnmDriver, "Flip queue is full");
@@ -2228,7 +2232,8 @@ static inline s32 PatchFlipRequest(u32* cmdbuf, u32 size, u32 vo_handle, u32 buf
 }
 
 static inline s32 PerformSubmit(u32 count, const u32* dcb_gpu_addrs[], u32* dcb_sizes_in_bytes,
-                                const u32* ccb_gpu_addrs[], u32* ccb_sizes_in_bytes) {
+                                const u32* ccb_gpu_addrs[], u32* ccb_sizes_in_bytes,
+                                u64 trace_submission = 0) {
     if (DebugState.ShouldPauseInSubmit()) {
         DebugState.PauseGuestThreads();
     }
@@ -2297,7 +2302,7 @@ static inline s32 PerformSubmit(u32 count, const u32* dcb_gpu_addrs[], u32* dcb_
                 .base_addr = reinterpret_cast<uintptr_t>(ccb),
             });
         }
-        liverpool->SubmitGfx(dcb_span, ccb_span);
+        liverpool->SubmitGfx(dcb_span, ccb_span, trace_submission);
     }
     return ORBIS_OK;
 }
@@ -2351,17 +2356,22 @@ s32 PS4_SYSV_ABI sceGnmSubmitAndFlipCommandBuffersForWorkload(
     auto* cmdbuf = dcb_gpu_addrs[count - 1];
     const auto size_dw = dcb_sizes_in_bytes[count - 1] / 4;
 
+    const u64 trace_seq = Ps4StageTrace::On() ? Ps4StageTrace::Trace::Get().NextSeq() : 0;
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitFlip, trace_seq, buf_idx, u64(flip_arg));
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockBegin, trace_seq, 1);
     std::scoped_lock lk{m_submit_lock};
-    WaitGpuIdle();
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockEnd, trace_seq, 1);
+    WaitGpuIdle(1, trace_seq);
 
     const s32 patch_result =
-        PatchFlipRequest(cmdbuf, size_dw, vo_handle, buf_idx, flip_mode, flip_arg, nullptr /*unk*/);
+        PatchFlipRequest(cmdbuf, size_dw, vo_handle, buf_idx, flip_mode, flip_arg, nullptr /*unk*/,
+                         trace_seq);
     if (patch_result != ORBIS_OK) {
         return patch_result;
     }
 
     return PerformSubmit(count, const_cast<const u32**>(dcb_gpu_addrs), dcb_sizes_in_bytes,
-                         const_cast<const u32**>(ccb_gpu_addrs), ccb_sizes_in_bytes);
+                         const_cast<const u32**>(ccb_gpu_addrs), ccb_sizes_in_bytes, trace_seq);
 }
 
 s32 PS4_SYSV_ABI sceGnmSubmitCommandBuffersForWorkload(u32 workload, u32 count,
@@ -2394,11 +2404,16 @@ s32 PS4_SYSV_ABI sceGnmSubmitCommandBuffersForWorkload(u32 workload, u32 count,
         }
     }
 
+    const u64 trace_submission = Ps4StageTrace::On() ? Ps4StageTrace::Trace::Get().NextSeq() : 0;
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmit, trace_submission, count);
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockBegin, trace_submission, 2);
     std::scoped_lock lk{m_submit_lock};
-    WaitGpuIdle();
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockEnd, trace_submission, 2);
+    WaitGpuIdle(2, trace_submission);
 
     return PerformSubmit(count, const_cast<const u32**>(dcb_gpu_addrs), dcb_sizes_in_bytes,
-                         const_cast<const u32**>(ccb_gpu_addrs), ccb_sizes_in_bytes);
+                         const_cast<const u32**>(ccb_gpu_addrs), ccb_sizes_in_bytes,
+                         trace_submission);
 }
 
 s32 PS4_SYSV_ABI sceGnmSubmitCommandBuffers(u32 count, const u32* dcb_gpu_addrs[],
@@ -2411,11 +2426,16 @@ s32 PS4_SYSV_ABI sceGnmSubmitCommandBuffers(u32 count, const u32* dcb_gpu_addrs[
 s32 PS4_SYSV_ABI sceGnmSubmitDone() {
     HLE_TRACE;
     LOG_DEBUG(Lib_GnmDriver, "called");
+    const u64 trace_submission = Ps4StageTrace::On() ? Ps4StageTrace::Trace::Get().NextSeq() : 0;
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockBegin, trace_submission, 3);
     std::scoped_lock lk{m_submit_lock};
-    WaitGpuIdle();
-    if (!liverpool->IsGpuIdle()) {
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitLockEnd, trace_submission, 3);
+    WaitGpuIdle(3, trace_submission);
+    const bool armed = !liverpool->IsGpuIdle();
+    if (armed) {
         submission_lock = true;
     }
+    Ps4StageTrace::Record(Ps4StageTrace::GnmSubmitDone, trace_submission, armed ? 1 : 0);
     liverpool->SubmitDone();
     send_init_packet = true;
     ++frames_submitted;

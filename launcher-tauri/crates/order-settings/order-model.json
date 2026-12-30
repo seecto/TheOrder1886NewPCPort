@@ -1,0 +1,118 @@
+{
+ "about": "Every constant of the resource estimator (GRAPHICS-PRESETS-DESIGN.md section 3). basis: calculated = the port's own allocation code; official = NVIDIA DLSS guides; measured = recorded on an RTX 5080 16 GB with a Ryzen 9 9900X3D, driver 621.47; estimated = derived from those. Nothing here was measured on the player's PC unless it is that PC.",
+ "reference": { "gpu": "5080", "drawn_mpx": 6.144 },
+ "targets": {
+  "basis": "calculated", "source": "scripts/order1886_resolution.py STACK",
+  "mib": [162, 19, 73], "base_px": 1536000, "base_mib": 254
+ },
+ "shadows_high": {
+  "basis": "calculated", "source": "scripts/order1886_shadows.py, checked against a log",
+  "mib": 268
+ },
+ "upscaler_images": {
+  "basis": "calculated", "source": "vk_order_resolve.cpp",
+  "drawn_mb_per_mpx": 16, "output_mb_per_mpx": 8
+ },
+ "dlss_memory": {
+  "basis": "official", "source": "DLSS SR Programming Guide 310.6.0 p.5-7; values between sizes estimated",
+  "mpx": [2.0736, 3.6864, 8.2944],
+  "K": [85.77, 143.54, 307.37],
+  "L": [114.41, 200.94, 448.18],
+  "M": [116.32, 204.39, 456.02]
+ },
+ "reflections_memory": { "basis": "calculated", "source": "vk_order_reflections.cpp", "mb_per_drawn_mpx": 52 },
+ "ambient_memory": { "basis": "calculated", "source": "vk_order_ao.cpp", "mb_per_drawn_mpx": 7.33 },
+ "framegen_memory": {
+  "basis": "estimated", "source": "DLSS-FG guide 310.7.0 p.3-4, fitted to measured 651 MiB (2x) and 683 MiB (3x)",
+  "win_mpx": [2.0736, 3.6864, 8.2944], "dlssg_mb": [218, 384, 598],
+  "port_mib": 81, "port_at_mpx": 8.294, "extra_mb_per_win_mpx": 4
+ },
+ "hudless_memory": {
+  "basis": "calculated", "source": "vk_order_uisplit.cpp:378-385, vk_order_framegen.cpp:586",
+  "win_mb_per_mpx": 12, "image_output_mb_per_mpx": 4, "image_win_mb_per_mpx": 4
+ },
+ "warp_memory": {
+  "basis": "calculated", "source": "vk_order_warp.cpp; NVIDIA's own part not known",
+  "drawn_mb_per_mpx": 4, "win_mb_per_mpx": 8
+ },
+ "swapchain": {
+  "basis": "calculated", "source": "vk_swapchain.cpp:498",
+  "mb_per_win_mpx": 4, "images": 3, "images_from_3x": 6
+ },
+ "neural_memory": {
+  "basis": "measured", "source": "recorded at 3840x1600; extra pass from +1.1 GiB for two, and the runtime's allowance",
+  "low": 711, "high": 975, "pass_low": 550, "pass_high": 900
+ },
+ "upload": {
+  "basis": "calculated", "source": "vk_staging_buffer_pool.cpp",
+  "base_mib": 128, "needs_heap_mib": 14000, "at_3840_mib": 1000, "at_2560_mib": 624
+ },
+ "game_content": {
+  "basis": "estimated", "source": "measured total minus the calculated parts",
+  "low": 1400, "high": 5100
+ },
+ "budget": {
+  "basis": "calculated", "source": "vk_instance.cpp:1014-1055, texture_cache.cpp:62-82; share = the 15208 MiB the port logged, of the 15977 MiB DXGI reports for that card (one card)",
+  "heap_share": 0.952, "reserve_part": 8, "reserve_max": 1024, "trigger_max": 8192,
+  "pressure_trigger": 0.6, "pressure_free": 1024, "pressure_part": 4, "pressure_min": 256, "pressure_max": 1536,
+  "critical_trigger": 0.2, "critical_free": 512, "critical_part": 2, "critical_min": 512, "critical_max": 3072
+ },
+ "ram": {
+  "basis": "estimated", "source": "game memory calculated (5056 MiB matches the log); process from measured peaks 10437 median, 12037 p90",
+  "game_mib": 5056, "process_low": 9407, "process_high": 11007, "guard_mib": 3072, "step_mib": 2
+ },
+ "commit_note": "Page file: commit peaked at 13.0-14.4 GiB in recorded runs.",
+ "gpu_time": {
+  "source": "602 recorded per-pass profiles on an RTX 5080 at 3840x1600 (median, p10-p90); ray-traced sun shadows removed from the port. neural is not the pass timer's figure (5.0, 5.3, 5.6): it is what makes the sum agree with neural_in_game, about 10.8 ms",
+  "raster": [1.87, 2.46, 4.45],
+  "compute": [0.80, 1.21, 1.73],
+  "fixed": [0.15, 0.44, 0.77],
+  "shadow_passes": [0.10, 0.24, 0.60],
+  "upscale_copy": [0.15, 0.19, 0.25],
+  "dlss_base": 0.18, "dlss_per_drawn_mpx": 0.553, "dlss_low": 0.95, "dlss_high": 1.05,
+  "ao": [1.22, 1.95, 2.83],
+  "rays": [0.26, 2.40, 3.97], "rays_counted": 2, "per_extra_ray": 0.15,
+  "scene_build": [0.30, 0.35, 0.43],
+  "reflections": [1.30, 1.85, 2.40],
+  "neural": [10.5, 10.8, 11.1],
+  "total_high_share": 0.6
+ },
+ "neural_in_game": {
+  "basis": "measured", "source": "owner's RTX 5080, release R03.12, 2026-12-27, log saves-all-chapters/logs/20261227T003714.324830Z-boot.log: 2560x1067 to 3840x1600, ray-traced occlusion, reflections, high shadows, DLSS 5 one pass at 100%, frame generation off: Reflex GPU 16-19 ms, about 18 in the heavy spot; with 2x about 51.6 real fps. DLAA with DLSS 5 and no frame generation ran 36-40 real fps (owner's report), which this figure also gives",
+  "drawn": 2560, "output": 3840, "ms": 18.0
+ },
+ "framegen_time": {
+  "source": "measured at 4K, DLSS-FG guide 310.7.0 elsewhere",
+  "win_mpx": [2.0736, 3.6864, 8.2944],
+  "official_2x": [1.45, 2.04, 2.84],
+  "official_3x": [1.94, 2.825, 4.045],
+  "official_4x": [2.43, 3.61, 5.25],
+  "measured_at_mpx": 8.29,
+  "measured_2x": [1.87, 1.95, 2.84],
+  "measured_3x": [2.87, 2.95, 4.05],
+  "share_of_official": 0.69, "low_share": 0.95
+ },
+ "gpu_factor": {
+  "source": "NVIDIA's DLSS J,K time at 4K relative to the RTX 5080 (SR guide p.6-7). It measures DLSS, not this game's raster or ray tracing.",
+  "official": {
+   "5090": 0.66, "5080": 1.0, "5070": 1.61, "4090": 0.81, "4080": 1.14, "4070 TI": 1.50,
+   "3080 TI": 1.57, "3070": 2.42, "3060": 3.85, "2080 TI": 2.67
+  },
+  "interpolated": {
+   "5070 TI": 1.2, "5060 TI": 2.2, "5060": 2.6, "4080 SUPER": 1.1, "4070 TI SUPER": 1.3,
+   "4070 SUPER": 1.65, "4070": 1.95, "4060 TI": 2.7, "4060": 3.3, "3090 TI": 1.4, "3090": 1.5,
+   "3080": 1.75, "3070 TI": 2.25, "3060 TI": 2.7, "3050": 5.5, "2080 SUPER": 3.2, "2080": 3.5,
+   "2070 SUPER": 3.8, "2070": 4.4, "2060 SUPER": 4.5, "2060": 5.2
+  },
+  "laptop": 1.5,
+  "widen_official": 1.25,
+  "widen_interpolated": 1.4,
+  "older_rt_high": 1.5,
+  "framegen_official": { "5090": 0.61, "4090": 0.98 },
+  "preset_time_official": { "5080": { "L": 1.71, "M": 1.33 } },
+  "preset_time_newer": { "L": 1.65, "M": 1.38 },
+  "preset_time_older": { "L": 2.7, "M": 2.2 }
+ },
+ "unknown_gpu_factor_by_vram": [[15000, 1.6], [11000, 2.2], [7500, 3.2], [0, 5.0]],
+ "levels": { "vram": [3, 8], "ram": [1, 3], "gpu": [4, 12] }
+}

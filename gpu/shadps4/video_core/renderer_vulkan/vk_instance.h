@@ -29,6 +29,9 @@ public:
     explicit Instance(s32 physical_device_index, bool enable_validation);
     ~Instance();
 
+    // Only queries optional fault data after the implementation reports DEVICE_LOST.
+    void ReportDeviceFault(vk::Result result, const char* site) const;
+
     /// Returns a formatted string for the driver version
     std::string GetDriverVersionName();
 
@@ -322,6 +325,36 @@ public:
         return full_screen_exclusive;
     }
 
+    /// VK_KHR_present_mode_fifo_latest_ready is enabled (only when ORDER1886_PRESENT_MODE asks).
+    bool IsFifoLatestReadySupported() const {
+        return fifo_latest_ready;
+    }
+
+    /// Optional T2 feature enablement only. No completion/physical-scanout claim is implied.
+    bool IsPresentWaitSupported() const {
+        return present_wait;
+    }
+
+    /// VK_NV_low_latency2 and VK_KHR_present_id are enabled (NVIDIA Reflex).
+    bool IsReflexSupported() const {
+        return low_latency;
+    }
+
+    /// Private synthetic ray-query control only. Disabled unless the complete optional
+    /// extension/feature bundle was requested and enabled when this device was created.
+    bool IsRayQueryControlEnabled() const {
+        return ray_query_control;
+    }
+
+    bool IsGeometryCaptureSupported() const {
+        return features.vertexPipelineStoresAndAtomics && features.shaderInt64 &&
+               vk12_features.bufferDeviceAddress;
+    }
+
+    const vk::PhysicalDeviceAccelerationStructurePropertiesKHR& GetRayQueryProperties() const {
+        return ray_query_props;
+    }
+
     /// VK_KHR_shader_clock is supported.
     bool IsShaderSubgroupClockSupported() const {
         return shader_clock && shader_clock_features.shaderSubgroupClock;
@@ -399,6 +432,10 @@ public:
     /// Returns the subgroup size of the selected physical device.
     u32 SubgroupSize() const {
         return vk11_props.subgroupSize;
+    }
+
+    const vk::PhysicalDeviceLimits& GetLimits() const {
+        return properties.limits;
     }
 
     /// Returns the maximum size of compute shared memory.
@@ -522,6 +559,11 @@ public:
         return total_memory_budget;
     }
 
+    /// The summed size of the device-local heaps: the card, whatever other programs hold.
+    [[nodiscard]] u64 GetDeviceLocalMemorySize() const {
+        return device_local_memory;
+    }
+
     /// Determines if a format is supported for a set of feature flags.
     [[nodiscard]] bool IsFormatSupported(vk::Format format, vk::FormatFeatureFlags2 flags) const;
 
@@ -604,13 +646,20 @@ private:
     bool image_view_min_lod{};
     bool shader_clock{};
     bool full_screen_exclusive{};
+    bool fifo_latest_ready{};
+    bool present_wait{};
+    bool low_latency{};
+    bool ray_query_control{};
+    vk::PhysicalDeviceAccelerationStructurePropertiesKHR ray_query_props{};
     bool pipeline_executable_properties{}; // ORDER1886_WAVE_STATS=1 (vk_wave_stats.h)
     bool amd_shader_info{};                // with it, VK_AMD_shader_info when present
     bool compute_shader_derivatives{};
     bool mixed_float_dot_product{}; // VK_VALVE_shader_mixed_float_dot_product (FSR 4.1.1)
     bool supports_memory_budget{};
+    bool device_fault_reporting{}; // ORDER1886_DEVICE_FAULT=1, extension/feature checked
     bool supports_block_texel_view{};
     u64 total_memory_budget{};
+    u64 device_local_memory{};
     std::vector<size_t> valid_heaps;
 };
 

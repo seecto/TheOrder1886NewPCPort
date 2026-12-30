@@ -29,6 +29,7 @@ BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))
 ASSETS = BUNDLE / "launcher" / "order1886"
 sys.path.insert(0, str(BUNDLE))
 from launcher.order1886_lang import LANGUAGES, translate
+from scripts.order1886_live import AO_SETTINGS
 STATE = ROOT / "user" / "order1886"
 # Page order adapted from mateussmeneses/theorder1886-port, GPL-2.0-or-later.
 # Reference: 7822ee56c2169f15ecde5d80f39e96143a252464, launcher/port_launcher_win.py.
@@ -61,6 +62,35 @@ def render_width(values: dict) -> int:
     return values.get("custom_render_width", 3200) if width == 0 else width
 
 
+# Settings of the tested 4K profile, off unless chosen, so a plain installation launches as before.
+ENHANCEMENT_DEFAULTS = {"temporal": "off", "shadow_quality": "original", "reflections": False,
+                        "ambient_occlusion": False, "ray_traced_ambient": True, "player_paths": False,
+                        **{"ao_" + item[0]: item[6] for item in AO_SETTINGS}}
+
+
+def enhancement_arguments(values: dict) -> list[str]:
+    command = []
+    if values.get("temporal", "off") != "off":
+        command += ["--temporal", values["temporal"]]
+    if values.get("shadow_quality", "original") != "original":
+        command += ["--shadow-quality", values["shadow_quality"]]
+    reflections = bool(values.get("reflections", False))
+    if reflections:
+        command += ["--reflections", "1"]
+    if values.get("ambient_occlusion", False):
+        # The switch is always prepared, so that F8 and the launcher can compare.
+        command += ["--ambient-occlusion", "1", "--ray-tracing-switch", "1",
+                    "--ray-traced-ambient", str(int(bool(values.get("ray_traced_ambient", True))))]
+    if values.get("player_paths", False):
+        names = ["level-recipes", "menu-preload", "pad-snapshot", "mailbox-pacing", "menu-read-ahead",
+                 "keep-menu-caches", "device-staging-prewarm", "successor-drain"]
+        if reflections:
+            names.append("reflection-coverage")
+        for name in names:
+            command += ["--" + name, "1"]
+    return command
+
+
 def backend_command(values: dict, mode: str = "play", state: Path = STATE,
                     stop_file: Path | None = None) -> list[str]:
     from order1886 import SYSTEM_LANGUAGES, inputs
@@ -81,6 +111,7 @@ def backend_command(values: dict, mode: str = "play", state: Path = STATE,
                 "--mouse-invert-y", str(int(values.get("mouse_invert_y", False))),
                 "--button-prompts", values.get("button_prompts", "playstation"),
                 "--system-language", str(language)]
+    command += enhancement_arguments(values)
     command += ["--readbacks", values.get("readbacks", "relaxed")]
     # The presentation cap is a launcher setting; without this it never reached the backend
     # and the value shown in the UI was not the one applied.
@@ -135,7 +166,7 @@ class EventSink(Protocol):
 
 def session_worker(command: list[str], logfile: Path, events: EventSink,
                    cancelled: threading.Event, stop_file: Path,
-                   mode: str, cwd: Path = ROOT) -> None:
+                   mode: str, cwd: Path = ROOT, env: dict | None = None) -> None:
     """Run one backend off the UI thread; record startup failures and stop races."""
     code = 1
     try:
@@ -171,7 +202,7 @@ def session_worker(command: list[str], logfile: Path, events: EventSink,
 
                     # A real file survives console detachment and is already the session evidence.
                     with subprocess.Popen(
-                        command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                        command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                         stdin=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     ) as process:
@@ -234,6 +265,7 @@ def load_launch_settings(state: Path, saved: dict | None = None) -> dict:
         "selected_patches": saved.get("selected_patches", []),
         **{key: saved.get(key, default) for key, default in order1886.GRAPHICS_DEFAULTS.items()},
         **{key: bool(saved.get(key, True)) for key in order1886.post_effects.EFFECTS},
+        **{key: saved.get(key, default) for key, default in ENHANCEMENT_DEFAULTS.items()},
     }
     for key, allowed, default in (
         ("display_mode", ("windowed", "borderless", "fullscreen"), "borderless"),

@@ -35,6 +35,9 @@ namespace AmdGpu {
 
 union PM4Header;
 
+/// ORDER1886_DRAW_AUDIT: guest flips and sceGnmSubmitDone calls so far, in guest call order.
+inline std::atomic<u64> draw_audit_flips{0}, draw_audit_dones{0};
+
 struct Liverpool {
     static constexpr u32 GfxQueueId = 0u;
     static constexpr u32 NumGfxRings = 1u;     // actually 2, but HP is reserved by system software
@@ -96,7 +99,7 @@ public:
     explicit Liverpool();
     ~Liverpool();
 
-    void SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb);
+    void SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb, u64 trace_submission = 0);
     void SubmitAsc(u32 gnm_vqid, std::span<const u32> acb);
 
     void SubmitDone() noexcept {
@@ -104,6 +107,7 @@ public:
         mapped_queues[GfxQueueId].ccb_buffer_offset = 0;
         mapped_queues[GfxQueueId].dcb_buffer_offset = 0;
         submit_done = true;
+        draw_audit_dones.fetch_add(1, std::memory_order_relaxed);
         submit_cv.notify_one();
     }
 
@@ -220,7 +224,8 @@ private:
 
     using CmdBuffer = std::pair<std::span<const u32>, std::span<const u32>>;
     CmdBuffer CopyCmdBuffers(std::span<const u32> dcb, std::span<const u32> ccb);
-    Task ProcessGraphics(std::span<const u32> dcb, std::span<const u32> ccb, u64 seq = NoSeq);
+    Task ProcessGraphics(std::span<const u32> dcb, std::span<const u32> ccb, u64 seq = NoSeq,
+                         u64 trace_submission = 0, u64 trace_task = 0);
     Task ProcessCeUpdate(std::span<const u32> ccb);
     template <bool is_indirect = false>
     Task ProcessCompute(std::span<const u32> acb, u32 vqid);

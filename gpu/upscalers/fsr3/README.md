@@ -75,9 +75,19 @@ SDK or provider directly. Package the compiler runtime and Vulkan loader as the
 application already does. On MinGW Clang, the subdirectory supplies the SDK's
 missing `<mutex>` include using a target-local compiler include option.
 
-FSR4 and SDK 2.3 scaffolds, probes, vendor tests and installs are disabled. The
-vendored SDK target bundles some FI/OF source into its static libraries, but this
-provider exposes/calls only upscaling and never creates frame-generation state.
+FSR4 and SDK 2.3 scaffolds, probes, vendor tests and installs are disabled.
+
+## Frame generation
+
+The same DLL exports `order1886_fsr_fg_create`, `_dispatch` and `_destroy` with the
+ABI of `gpu/shim/order1886_fg.h` (`order1886_fsr3_fg.cpp`): FidelityFX 1.1.4 optical
+flow and frame interpolation, one generated frame for each real one. The host uses it
+only with `ORDER1886_FG_PROVIDER=fsr`, keeps its own swapchain and pacing, and feeds
+it the DLSS or FSR 3 upscaler's depth and motion. The SDK context is created by the
+first dispatch; no frame time, jitter or camera position is in the ABI (time between
+dispatches clamped to 1-200 ms, zero jitter). Depth and motion must not exceed the
+window. After a failed recording the context records nothing more. It is implemented
+and statically verified only: no GPU run.
 
 CPU checks and the small synthetic GPU smoke do not establish image quality,
 Order input correctness, real gameplay integration, or 4K60 acceptance.

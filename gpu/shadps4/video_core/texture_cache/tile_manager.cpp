@@ -5,11 +5,14 @@
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
+#include "video_core/texture_cache/hdr_tiling.h"
 #include "video_core/texture_cache/image.h"
 #include "video_core/texture_cache/image_info.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/tile_manager.h"
 
+#include "video_core/host_shaders/hdr_to_tiled_comp.h"
+#include "video_core/host_shaders/tiled_to_hdr_comp.h"
 #include "video_core/host_shaders/tiling_macro_128_comp.h"
 #include "video_core/host_shaders/tiling_macro_16_comp.h"
 #include "video_core/host_shaders/tiling_macro_32_comp.h"
@@ -23,6 +26,7 @@
 #include "video_core/host_shaders/tiling_micro_8_comp.h"
 #include "video_core/host_shaders/tiling_micro_96_comp.h"
 
+#include <cstdlib>
 #include <magic_enum/magic_enum.hpp>
 #include <vk_mem_alloc.h>
 
@@ -35,9 +39,22 @@ struct TilingInfo {
     std::array<ImageInfo::MipInfo, 16> mips;
 };
 
+// The direct path handles a single full mip. Keep the three shader inputs
+// in the recorded command instead of allocating a full mip table in the stream.
+struct HdrTileParams {
+    u32 bank_swizzle;
+    u32 pitch;
+    u32 height;
+};
+static_assert(sizeof(HdrTileParams) == 3 * sizeof(u32));
+
 TileManager::TileManager(const Vulkan::Instance& instance_, Vulkan::Scheduler& scheduler_,
                          Vulkan::Runtime& runtime_, StreamBuffer& stream_buffer_)
     : instance{instance_}, scheduler{scheduler_}, runtime{runtime_}, stream_buffer{stream_buffer_} {
+    CreateLayouts(false);
+}
+
+void TileManager::CreateLayouts(bool direct) {
     const auto device = instance.GetDevice();
     const std::array<vk::DescriptorSetLayoutBinding, 3> bindings = {{
         {
@@ -48,7 +65,8 @@ TileManager::TileManager(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         },
         {
             .binding = 1,
-            .descriptorType = vk::DescriptorType::eStorageBuffer,
+            .descriptorType = direct ? vk::DescriptorType::eStorageImage
+                                     : vk::DescriptorType::eStorageBuffer,
             .descriptorCount = 1,
             .stageFlags = vk::ShaderStageFlagBits::eCompute,
         },
@@ -62,36 +80,42 @@ TileManager::TileManager(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
 
     const vk::DescriptorSetLayoutCreateInfo desc_layout_ci = {
         .flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR,
-        .bindingCount = static_cast<u32>(bindings.size()),
+        .bindingCount = direct ? 2U : static_cast<u32>(bindings.size()),
         .pBindings = bindings.data(),
     };
     auto desc_layout_result = device.createDescriptorSetLayoutUnique(desc_layout_ci);
     ASSERT_MSG(desc_layout_result.result == vk::Result::eSuccess,
                "Failed to create descriptor set layout: {}",
                vk::to_string(desc_layout_result.result));
-    desc_layout = std::move(desc_layout_result.value);
-
-    const vk::DescriptorSetLayout set_layout = *desc_layout;
+    auto& descriptor = direct ? hdr_desc_layout : desc_layout;
+    descriptor = std::move(desc_layout_result.value);
+    const vk::DescriptorSetLayout set_layout = *descriptor;
+    constexpr vk::PushConstantRange hdr_params{
+        .stageFlags = vk::ShaderStageFlagBits::eCompute,
+        .offset = 0,
+        .size = sizeof(HdrTileParams),
+    };
     const vk::PipelineLayoutCreateInfo layout_info = {
         .setLayoutCount = 1U,
         .pSetLayouts = &set_layout,
-        .pushConstantRangeCount = 0U,
-        .pPushConstantRanges = nullptr,
+        .pushConstantRangeCount = direct ? 1U : 0U,
+        .pPushConstantRanges = direct ? &hdr_params : nullptr,
     };
     auto [layout_result, layout] = device.createPipelineLayoutUnique(layout_info);
     ASSERT_MSG(layout_result == vk::Result::eSuccess, "Failed to create pipeline layout: {}",
                vk::to_string(layout_result));
-    pl_layout = std::move(layout);
+    (direct ? hdr_pl_layout : pl_layout) = std::move(layout);
 }
 
 TileManager::~TileManager() = default;
 
-vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler) {
+vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler, bool direct) {
     const TilingKey key{
         .tile_mode = info.tile_mode,
         .num_bits = info.num_bits,
         .num_samples = info.num_samples,
         .is_tiler = is_tiler,
+        .direct = direct,
     };
     if (const auto it = tiling_pipelines.find(key); it != tiling_pipelines.end()) {
         return *it->second;
@@ -135,8 +159,13 @@ vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler
                         : std::span<const u32>{TILING_MICRO_32_COMP};
         break;
     case 64:
-        code = is_macro ? std::span<const u32>{TILING_MACRO_64_COMP}
-                        : std::span<const u32>{TILING_MICRO_64_COMP};
+        if (direct) {
+            code = is_tiler ? std::span<const u32>{HDR_TO_TILED_COMP}
+                            : std::span<const u32>{TILED_TO_HDR_COMP};
+        } else {
+            code = is_macro ? std::span<const u32>{TILING_MACRO_64_COMP}
+                            : std::span<const u32>{TILING_MICRO_64_COMP};
+        }
         break;
     case 96:
         code = is_macro ? std::span<const u32>{TILING_MACRO_96_COMP}
@@ -180,7 +209,7 @@ vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler
     };
     const vk::ComputePipelineCreateInfo compute_pipeline_ci = {
         .stage = shader_ci,
-        .layout = *pl_layout,
+        .layout = direct ? *hdr_pl_layout : *pl_layout,
     };
 
     auto [result, pipeline] =
@@ -282,8 +311,93 @@ std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* 
     return {staging.buffer, staging.offset};
 }
 
+bool TileManager::TryDirectHdr(Image& image, std::span<const vk::BufferImageCopy> copies,
+                               const Buffer* buffer, u64 offset, bool to_tiled) {
+    static const bool enabled = [] {
+        const char* option = std::getenv("ORDER1886_HDR_ROUND_TRIP_FIX");
+        return option && option[0] == '1' && option[1] == 0;
+    }();
+    if (!enabled || copies.size() != 1 || True(image.flags & ImageFlagBits::Aliased)) {
+        return false;
+    }
+
+    const auto& i = image.info;
+    if (i.pixel_format != vk::Format::eR16G16B16A16Sfloat || i.num_bits != 64 ||
+        i.type != AmdGpu::ImageType::Color2D || i.size.depth != 1 || !i.props.is_tiled ||
+        i.tile_mode != AmdGpu::TileMode::Thin2DThin || !AmdGpu::IsMacroTiled(i.array_mode) ||
+        i.props.is_volume || i.props.is_block || i.props.is_depth || image.scene_proxy ||
+        !(image.usage_flags & vk::ImageUsageFlagBits::eStorage) || !image.backing) {
+        return false;
+    }
+    const auto& mip = i.mips_layout[0];
+    const HdrTileRange range{i.size.width, i.size.height, i.pitch, mip.height, mip.size,
+                             i.guest_size, i.resources.levels, i.resources.layers, i.num_samples,
+                             i.guest_samples, image.backing->num_samples, offset, buffer->SizeBytes(),
+                             instance.StorageMinAlignment(), instance.StorageMaxRange()};
+    const auto& copy = copies.front();
+    const vk::ImageSubresourceLayers color{vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+    if (!range.Complete() || mip.offset || mip.pitch != i.pitch || copy.bufferOffset ||
+        copy.bufferRowLength != i.pitch || copy.bufferImageHeight != i.size.height ||
+        copy.imageSubresource != color || copy.imageOffset != vk::Offset3D{} ||
+        copy.imageExtent != vk::Extent3D{i.size.width, i.size.height, 1}) {
+        return false;
+    }
+    constexpr vk::Format raw = vk::Format::eR16G16B16A16Uint;
+    const auto required = image.format_features | vk::FormatFeatureFlagBits2::eStorageImage;
+    if (!instance.IsFormatSupported(raw, required)) {
+        return false;
+    }
+
+    // Keep the view with its backing, including when the cache replaces the image.
+    // All bindings and the dispatch are recorded by value for threaded recording.
+    runtime.BeforeImageAccess();
+    if (!hdr_pl_layout) {
+        CreateLayouts(true);
+    }
+    ImageViewInfo view{};
+    view.is_storage = true;
+    view.format = raw;
+    const auto handle = *image.FindView(view, false).image_view;
+    const auto pipeline = GetTilingPipeline(i, to_tiled, true);
+    const HdrTileParams params{i.bank_swizzle, mip.pitch, mip.height};
+    const vk::DescriptorBufferInfo tiled{buffer->Handle(), offset, i.guest_size};
+    const vk::DescriptorImageInfo storage{VK_NULL_HANDLE, handle, vk::ImageLayout::eGeneral};
+
+    scheduler.EndRendering();
+    const Vulkan::Runtime::TransferMark mark{
+        runtime, to_tiled ? "HDR image to tiled" : "HDR tiled to image", image};
+    constexpr auto compute = vk::PipelineStageFlagBits2::eComputeShader;
+    constexpr auto read = vk::AccessFlagBits2::eShaderRead;
+    constexpr auto write = vk::AccessFlagBits2::eShaderWrite;
+    runtime.Transit(&image, vk::ImageLayout::eGeneral, compute, to_tiled ? read : write);
+    runtime.FlushBarriers();
+    scheduler.Record([pipeline, layout = *hdr_pl_layout, tiled, storage, params](vk::CommandBuffer cmd) {
+        if (Vulkan::Scheduler::FullBarriers()) {
+            Vulkan::Scheduler::RecordFullBarrier(cmd);
+        }
+        const std::array<vk::WriteDescriptorSet, 2> writes{{
+            {.dstBinding = 0, .descriptorCount = 1,
+             .descriptorType = vk::DescriptorType::eStorageBuffer, .pBufferInfo = &tiled},
+            {.dstBinding = 1, .descriptorCount = 1,
+             .descriptorType = vk::DescriptorType::eStorageImage, .pImageInfo = &storage},
+        }};
+        cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
+        cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, layout, 0, writes);
+        cmd.pushConstants(layout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(params), &params);
+        cmd.dispatch(params.pitch / 8, params.height / 8, 1);
+        if (Vulkan::Scheduler::FullBarriers()) {
+            Vulkan::Scheduler::RecordFullBarrier(cmd);
+        }
+    });
+    runtime.AccessBuffer(buffer, offset, i.guest_size, compute, to_tiled ? write : read);
+    return true;
+}
+
 void TileManager::TileImage(Image& in_image, std::span<vk::BufferImageCopy> buffer_copies,
                             const VideoCore::Buffer* out_buffer, u64 out_offset) {
+    if (TryDirectHdr(in_image, buffer_copies, out_buffer, out_offset, true)) {
+        return;
+    }
     const auto& info = in_image.info;
     if (!info.props.is_tiled) {
         for (auto& copy : buffer_copies) {

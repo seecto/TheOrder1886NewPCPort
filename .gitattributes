@@ -13,3 +13,5 @@
 *.mjs text eol=lf
 *.yml text eol=lf
 scripts/git-hooks/* text eol=lf
+# Keep every file byte-for-byte on checkout (shipped files are hashed; .sh needs LF).
+* -text

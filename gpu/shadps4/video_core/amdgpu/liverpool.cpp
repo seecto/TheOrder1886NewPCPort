@@ -8,10 +8,12 @@
 #endif
 #include <time.h>
 #include "ps4_copy.h"
+#include "ps4_stage_trace.h"
 #include "ps4_threads.h"
 #include "ps4_toggles.h"
 #include <cstdio>
 #include <boost/preprocessor/stringize.hpp>
+#include <fmt/core.h>
 
 #include "common/assert.h"
 #include "common/debug.h"
@@ -28,6 +30,7 @@
 #include "video_core/amdgpu/pm4_cmds.h"
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include "video_core/renderer_vulkan/vk_order_level_recipes.h"
 
 namespace AmdGpu {
 
@@ -166,6 +169,9 @@ void Liverpool::Process(std::stop_token stoken) {
                 task = queue.submits.front();
             }
             g_wait_stalled = false;
+            if (rasterizer) {
+                rasterizer->NoteGuestSync(); // a submission starts, or resumes after a wait
+            }
             task.resume();
 
             if (task.done()) {
@@ -268,6 +274,25 @@ bool PipelinedOpcode(PM4ItOpcode opcode) {
 } // namespace
 
 namespace {
+/// Packets after which the commands that follow may depend on guest memory written since the
+/// submission: waits that passed, and commands that write memory themselves (those the draw
+/// recording thread runs in order note it there too). See BufferCache::NoteGuestSync.
+bool LetsGuestDataIn(PM4ItOpcode opcode) {
+    switch (opcode) {
+    case PM4ItOpcode::WaitRegMem:
+    case PM4ItOpcode::MemSemaphore:
+    case PM4ItOpcode::Rewind:
+    case PM4ItOpcode::WaitOnCeCounter:
+    case PM4ItOpcode::WriteData:
+    case PM4ItOpcode::DmaData:
+    case PM4ItOpcode::ReleaseMem:
+    case PM4ItOpcode::CondExec:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void SignalEop(const PM4CmdEventWriteEop& eop) {
     eop.SignalFence(
         [](void* address, u64 data, u32 num_bytes) {
@@ -311,8 +336,7 @@ void RunDmaData(Vulkan::Rasterizer& rasterizer, const u8* data) {
     const auto* dma_data = reinterpret_cast<const PM4DmaData*>(data);
     ASSERT(dma_data->command.das == 0);
     if (dma_data->src_sel == DmaDataSrc::Data && dma_data->dst_sel == DmaDataDst::Gds) {
-        rasterizer.FillBuffer(dma_data->dst_addr_lo, dma_data->NumBytes(),
-                               dma_data->data, true);
+        rasterizer.FillGds(*dma_data);
     } else if ((dma_data->src_sel == DmaDataSrc::Memory ||
                 dma_data->src_sel == DmaDataSrc::MemoryUsingL2) &&
                dma_data->dst_sel == DmaDataDst::Gds) {
@@ -322,7 +346,7 @@ void RunDmaData(Vulkan::Rasterizer& rasterizer, const u8* data) {
                (dma_data->dst_sel == DmaDataDst::Memory ||
                 dma_data->dst_sel == DmaDataDst::MemoryUsingL2)) {
         rasterizer.FillBuffer(dma_data->DstAddress<VAddr>(), dma_data->NumBytes(),
-                               dma_data->data, false);
+                               dma_data->data);
     } else if (dma_data->src_sel == DmaDataSrc::Gds &&
                (dma_data->dst_sel == DmaDataDst::Memory ||
                 dma_data->dst_sel == DmaDataDst::MemoryUsingL2)) {
@@ -339,6 +363,7 @@ void RunDmaData(Vulkan::Rasterizer& rasterizer, const u8* data) {
         UNREACHABLE_MSG("WriteData src_sel = {}, dst_sel = {}", u32(dma_data->src_sel),
                         u32(dma_data->dst_sel));
     }
+    rasterizer.NoteGuestSync();
 }
 
 void SignalFlip(Vulkan::Rasterizer& rasterizer, const u8*) {
@@ -357,6 +382,7 @@ void RunWriteData(Vulkan::Rasterizer& rasterizer, const u8* data) {
                      (header->type3.count.Value() - 2) * sizeof(u32), Ps4WriteLog::WriteData);
     std::memcpy(write_data->Address<u64*>(), write_data->data,
                 (header->type3.count.Value() - 2) * sizeof(u32));
+    rasterizer.NoteGuestSync();
 }
 
 void RunEventWriteEos(Vulkan::Rasterizer& rasterizer, const u8* data) {
@@ -460,6 +486,9 @@ Liverpool::Task Liverpool::ProcessCeUpdate(std::span<const u32> ccb) {
             const auto* dump_const = reinterpret_cast<const PM4DumpConstRam*>(header);
             memcpy(dump_const->Address<void*>(),
                    cblock.constants_heap.data() + dump_const->Offset(), dump_const->Size());
+            if (rasterizer) {
+                rasterizer->NoteGuestSync();
+            }
             break;
         }
         case PM4ItOpcode::IncrementCeCounter: {
@@ -732,11 +761,122 @@ void ScanDcb(std::span<const u32> dcb, int depth) {
         st = DcbStats{};
     }
 }
+
+// ORDER1886_DRAW_AUDIT=1 — one line per guest flip, to tell why guest draws do not reach
+// Rasterizer::Draw: the guest submitted fewer (draws_submit), CondExec skipped them (skip_draws),
+// or a buffer was rewritten before it was decoded (changed; draws_submit differs from
+// draws_decoded + skip_draws).
+const bool g_draw_audit = EmulatorSettingsImpl::Flag("ORDER1886_DRAW_AUDIT", false);
+
+struct AuditSubmit {
+    u64 frame{}, done{}, draws{}, ibs{}, scan_stops{};
+    bool eop_flip{};
+    std::vector<u64> hashes; // of the submitted buffer and of each indirect buffer in it
+};
+std::mutex g_audit_mutex;
+std::deque<AuditSubmit> g_audit_submits; // in graphics queue order
+
+struct AuditFrame {
+    AuditSubmit sub; // sums over the frame; hashes: of the submission being decoded
+    u64 dcbs{}, ib_decoded{}, decoded{}, indirect{}, changed{};
+    u64 taken{}, skipped{}, skip_dw{}, skip_draws{}, skip_addr{};
+    u32 skip_value{};
+} g_audit; // GPU command thread only
+u64 g_audit_draw_calls; // Ps4Stats::draws at the last printed line
+
+u64 AuditHash(std::span<const u32> cb) {
+    return Liverpool::HashRegisterPacket(0, cb.data(), static_cast<u32>(cb.size()));
+}
+
+void AuditScan(std::span<const u32> cb, AuditSubmit& out, u32 depth) {
+    out.hashes.push_back(AuditHash(cb));
+    for (size_t at = 0; at < cb.size();) {
+        const auto* header = reinterpret_cast<const PM4Header*>(cb.data() + at);
+        if (header->type == 2) {
+            ++at;
+            continue;
+        }
+        if (header->type != 3 || at + header->type3.NumWords() + 1 > cb.size()) {
+            ++out.scan_stops;
+            return;
+        }
+        const PM4ItOpcode op = header->type3.opcode;
+        if (IsDrawOpcode(op)) {
+            ++out.draws;
+        } else if (op == PM4ItOpcode::IndirectBuffer && depth < 4) {
+            const auto* ib = reinterpret_cast<const PM4CmdIndirectBuffer*>(header);
+            ++out.ibs;
+            AuditScan({ib->Address<const u32>(), ib->ib_size}, out, depth + 1);
+        } else if (op == PM4ItOpcode::Nop && header->type3.count.Value() != 0) {
+            const auto* nop = reinterpret_cast<const PM4CmdNop*>(header);
+            out.eop_flip |= nop->data_block[0] == PM4CmdNop::PayloadType::PatchedFlip;
+        }
+        at += header->type3.NumWords() + 1;
+    }
+}
+
+// Start of decoding a buffer. The graphics queue is FIFO, so the first submission of a new
+// frame means the previous frame is fully decoded.
+void AuditBegin(std::span<const u32> cb, int depth) {
+    auto& a = g_audit;
+    if (depth == 0) {
+        AuditSubmit next;
+        {
+            std::scoped_lock lock{g_audit_mutex};
+            next = std::move(g_audit_submits.front());
+            g_audit_submits.pop_front();
+        }
+        if (a.dcbs && next.frame != a.sub.frame) {
+            const u64 calls = Ps4Stats::draws.load(std::memory_order_relaxed);
+            fmt::print("DRAW_AUDIT frame={} submit_done={} dcb={} ib={} ib_decoded={} "
+                       "draws_submit={} draws_decoded={} indirect={} draw_calls={} cond_taken={} "
+                       "cond_skipped={} skip_dw={} skip_draws={} first_skip={:#x}:{:#x} "
+                       "changed={} scan_stops={}\n",
+                       a.sub.frame, next.done - a.sub.done, a.dcbs, a.sub.ibs, a.ib_decoded,
+                       a.sub.draws, a.decoded, a.indirect, calls - g_audit_draw_calls, a.taken,
+                       a.skipped, a.skip_dw, a.skip_draws, a.skip_addr, a.skip_value, a.changed,
+                       a.sub.scan_stops);
+            std::fflush(stdout);
+            g_audit_draw_calls = calls;
+            a = {};
+        }
+        if (!a.dcbs++) {
+            a.sub.frame = next.frame;
+            a.sub.done = next.done;
+        }
+        a.sub.draws += next.draws;
+        a.sub.ibs += next.ibs;
+        a.sub.scan_stops += next.scan_stops;
+        a.sub.hashes = std::move(next.hashes);
+    } else {
+        ++a.ib_decoded;
+    }
+    a.changed += std::ranges::find(a.sub.hashes, AuditHash(cb)) == a.sub.hashes.end();
+}
+
+void AuditCondExec(std::span<const u32> region, const void* predicate, bool skip) {
+    auto& a = g_audit;
+    if (!skip) {
+        ++a.taken;
+        return;
+    }
+    if (!a.skipped++) {
+        a.skip_addr = reinterpret_cast<u64>(predicate);
+        a.skip_value = *static_cast<const u32*>(predicate);
+    }
+    AuditSubmit inside;
+    AuditScan(region, inside, 0);
+    a.skip_dw += region.size();
+    a.skip_draws += inside.draws;
+}
 } // namespace
 
 Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<const u32> ccb,
-                                           u64 seq) {
+                                           u64 seq, u64 trace_submission, u64 trace_task) {
     FIBER_ENTER(dcb_task_name);
+    if (seq != NoSeq && rasterizer) Vulkan::PollOrderLevelRecipes(*rasterizer);
+    // Coroutine lifetime includes suspension; it is not CPU execution time.
+    Ps4StageTrace::Record(Ps4StageTrace::Pm4TaskBegin, trace_submission, trace_task, dcb.size());
     // Top-level buffers enqueued for the draw preparation workers (nested IBs are not).
     Vulkan::DrawPreparation* draw_prep =
         seq != NoSeq && rasterizer ? &rasterizer->GetDrawPreparation() : nullptr;
@@ -747,6 +887,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
     const int dcb_depth = g_dcb_depth;
     if (dcb_stats) {
         ScanDcb(dcb, dcb_depth);
+    }
+    if (g_draw_audit) {
+        AuditBegin(dcb, dcb_depth);
     }
 
     cblock.Reset();
@@ -783,6 +926,12 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
         case 3:
             const u32 count = header->type3.NumWords();
             const PM4ItOpcode opcode = header->type3.opcode;
+            if (g_draw_audit && IsDrawOpcode(opcode)) {
+                ++g_audit.decoded;
+                g_audit.indirect += opcode != PM4ItOpcode::DrawIndex2 &&
+                                    opcode != PM4ItOpcode::DrawIndexOffset2 &&
+                                    opcode != PM4ItOpcode::DrawIndexAuto;
+            }
             ApplyGraphicsRegisterPacket(regs, header, gfx_reg_checksum, &pipe_dirty);
             // DmaData to 0x3022C does nothing here (skipped below): no need to wait.
             if (rasterizer && !PipelinedOpcode(opcode) &&
@@ -1316,7 +1465,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             case PM4ItOpcode::IndirectBuffer: {
                 const auto* indirect_buffer = reinterpret_cast<const PM4CmdIndirectBuffer*>(header);
                 auto task = ProcessGraphics(
-                    {indirect_buffer->Address<const u32>(), indirect_buffer->ib_size}, {});
+                    {indirect_buffer->Address<const u32>(), indirect_buffer->ib_size}, {}, NoSeq,
+                    trace_submission,
+                    Ps4StageTrace::On() ? Ps4StageTrace::Trace::Get().NextSeq() : 0);
                 // Tasks start suspended: the nested body (and its scan) runs on this resume.
                 g_dcb_depth = dcb_depth + 1;
                 RESUME_GFX(task);
@@ -1361,6 +1512,12 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                     LOG_WARNING(Render, "IT_COND_EXEC used a reserved command");
                 }
                 const auto skip = *cond_exec->Address() == false;
+                if (g_draw_audit) {
+                    const auto rest = dcb.subspan(std::min<size_t>(count + 1, dcb.size()));
+                    AuditCondExec(rest.first(std::min<size_t>(cond_exec->exec_count.Value(),
+                                                              rest.size())),
+                                  cond_exec->Address(), skip);
+                }
                 if (skip) {
                     // spartanport: use the size saved before execution when skipping packets too.
                     dcb = NextPacket(dcb, count + 1 + cond_exec->exec_count.Value());
@@ -1371,6 +1528,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             default:
                 UNREACHABLE_MSG("Unknown PM4 type 3 opcode {:#x} with count {}",
                                 static_cast<u32>(opcode), count);
+            }
+            if (rasterizer && LetsGuestDataIn(opcode)) {
+                rasterizer->NoteGuestSync();
             }
             // spartanport: use the saved size; flip or EOP signals let the guest reuse this buffer.
             dcb = NextPacket(dcb, count + 1);
@@ -1415,12 +1575,16 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
 #endif
     }
 
+    Ps4StageTrace::Record(Ps4StageTrace::Pm4TaskEnd, trace_submission, trace_task);
     FIBER_EXIT;
 }
 
 template <bool is_indirect>
 Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
     FIBER_ENTER(acb_task_name[vqid]);
+    if constexpr (!is_indirect) {
+        if (rasterizer) Vulkan::PollOrderLevelRecipes(*rasterizer);
+    }
     auto& queue = asc_queues[{vqid}];
 
     struct IndirectPatch {
@@ -1503,8 +1667,7 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
             }
             ASSERT(dma_data->command.das == 0);
             if (dma_data->src_sel == DmaDataSrc::Data && dma_data->dst_sel == DmaDataDst::Gds) {
-                rasterizer->FillBuffer(dma_data->dst_addr_lo, dma_data->NumBytes(), dma_data->data,
-                                       true);
+                rasterizer->FillGds(*dma_data);
             } else if ((dma_data->src_sel == DmaDataSrc::Memory ||
                         dma_data->src_sel == DmaDataSrc::MemoryUsingL2) &&
                        dma_data->dst_sel == DmaDataDst::Gds) {
@@ -1514,7 +1677,7 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
                        (dma_data->dst_sel == DmaDataDst::Memory ||
                         dma_data->dst_sel == DmaDataDst::MemoryUsingL2)) {
                 rasterizer->FillBuffer(dma_data->DstAddress<VAddr>(), dma_data->NumBytes(),
-                                       dma_data->data, false);
+                                       dma_data->data);
             } else if (dma_data->src_sel == DmaDataSrc::Gds &&
                        (dma_data->dst_sel == DmaDataDst::Memory ||
                         dma_data->dst_sel == DmaDataDst::MemoryUsingL2)) {
@@ -1693,6 +1856,9 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
             UNREACHABLE_MSG("Unknown PM4 type 3 opcode {:#x} with count {}",
                             static_cast<u32>(opcode), header->type3.NumWords());
         }
+        if (rasterizer && LetsGuestDataIn(opcode)) {
+            rasterizer->NoteGuestSync();
+        }
 
         acb = NextPacket(acb, next_dw_off);
 
@@ -1738,8 +1904,14 @@ Liverpool::CmdBuffer Liverpool::CopyCmdBuffers(std::span<const u32> dcb, std::sp
     return std::make_pair(dcb, ccb);
 }
 
-void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb) {
+void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb,
+                          u64 trace_submission) {
     auto& queue = mapped_queues[GfxQueueId];
+
+    AuditSubmit audit;
+    if (g_draw_audit) {
+        AuditScan(dcb, audit, 0); // before anything can run it
+    }
 
     if (EmulatorSettings.IsCopyGpuBuffers()) {
         std::tie(dcb, ccb) = CopyCmdBuffers(dcb, ccb);
@@ -1757,8 +1929,20 @@ void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb) {
             seq = gfx_submit_seq++;
             draw_prep->Enqueue(seq, std::move(prep_submission));
         }
-        auto task = ProcessGraphics(dcb, ccb, seq);
+        const u64 trace_task = Ps4StageTrace::On() ? Ps4StageTrace::Trace::Get().NextSeq() : 0;
+        auto task = ProcessGraphics(dcb, ccb, seq, trace_submission, trace_task);
+        if (g_draw_audit) {
+            audit.frame = draw_audit_flips.load(std::memory_order_relaxed);
+            audit.done = draw_audit_dones.load(std::memory_order_relaxed);
+            if (audit.eop_flip) {
+                draw_audit_flips.fetch_add(1, std::memory_order_relaxed);
+            }
+            std::scoped_lock audit_lock{g_audit_mutex};
+            g_audit_submits.push_back(std::move(audit));
+        }
         queue.submits.emplace(task.handle);
+        Ps4StageTrace::Record(Ps4StageTrace::Pm4TaskQueued, trace_submission, trace_task,
+                              queue.submits.size());
     }
 
     std::scoped_lock lk{submit_mutex};

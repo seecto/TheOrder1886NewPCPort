@@ -102,8 +102,21 @@ static Vma *vmas; static size_t vma_count, vma_capacity;
 static int pool_fd=-1;
 #endif
 static unsigned char *backing_base; /* second view of the pool: host writes bypass guest/GPU page protection */
-#define FLEX_SPAN (UINT64_C(1024) * 1024 * 1024)
-static uint64_t flex_bitmap[FLEX_SPAN/PAGE/64];
+#define FLEX_SPAN_MAX (UINT64_C(1024) * 1024 * 1024)
+/* Committed flexible memory. The guest's own limit is FLEXIBLE_SIZE; ORDER1886_FLEX_SPAN_MB
+ * (512 to 1024) commits less on a PC short of RAM. */
+static uint64_t flex_span_bytes(void) {
+    static uint64_t size;
+    if (!size) {
+        const char *env = getenv("ORDER1886_FLEX_SPAN_MB");
+        uint64_t mb = env ? strtoull(env, NULL, 10) : 0;
+        if (mb < 512 || mb > 1024) mb = 1024;
+        size = mb * 1024 * 1024;
+    }
+    return size;
+}
+#define FLEX_SPAN flex_span_bytes()
+static uint64_t flex_bitmap[FLEX_SPAN_MAX/PAGE/64];
 /* GPU hooks (ps4gpu): notified outside the lock, in order, after each operation. */
 typedef void (*GpuRange)(uintptr_t address, uint64_t size);
 static GpuRange hook_map, hook_unmap, hook_invalidate;

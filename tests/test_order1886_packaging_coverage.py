@@ -18,9 +18,9 @@ def scripts_imported(path):
     """Module names a file imports from scripts/, bare or through the scripts package."""
     text = path.read_text(encoding='utf-8')
     names = set(re.findall(r'^\s*import\s+(order1886_\w+|prepare|link_modules|link_libc|'
-                           r'save_backup)\b', text, re.MULTILINE))
+                           r'save_backup|guest_memory)\b', text, re.MULTILINE))
     names |= set(re.findall(r'^\s*from\s+(?:scripts\.)?(order1886_\w+|prepare|link_modules|'
-                            r'link_libc|save_backup)\s+import\b', text, re.MULTILINE))
+                            r'link_libc|save_backup|guest_memory)\s+import\b', text, re.MULTILINE))
     return names
 
 

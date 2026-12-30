@@ -33,6 +33,17 @@ NVIDIA code requires satisfying its redistribution and notification conditions.
   recording command buffer**, outside a render pass/dynamic rendering. It can
   fail at this point even after a successful context create. Treat that as an
   unavailable/failed provider; discard the failed command buffer before recovery.
+- Optional `order1886_dlss_prepare(context, command_buffer, error, size)` creates
+  that same feature before the first dispatch. ABI1's table and layout are unchanged.
+  This entry does not evaluate a frame or advance history. Supply an open recording
+  buffer outside rendering, submit and complete its creation commands before use.
+  Isolate the recording: on failure discard it before destroying the context.
+  Calls after successful preparation are idempotent. First real evaluation still
+  forces history reset. Old callers and DLLs retain the original lazy path.
+- Bounded initialization timing lines cover NGX init, feature creation and first
+  evaluation only, using QPC nanoseconds. The native startup logs a steady/QPC
+  clock link for joining these phases to the existing presentation CSV. These
+  are API wall times, not GPU execution or standalone causal proof of a freeze.
 - Supply active-scene color/output RGBA16F, depth R32F and motion RG16F, with
   separate output, sampled inputs, STORAGE|TRANSFER_DST output and single-mip/layer views.
   Inputs may be GENERAL or SHADER_READ_ONLY_OPTIMAL; output must be GENERAL.
@@ -61,7 +72,46 @@ NVIDIA code requires satisfying its redistribution and notification conditions.
   Destroy also frees
   NGX resources; it does not wait for the GPU. Never unload with a live context.
 
+## Neural rendering (DLSS 5, NGX feature 18)
+
+Optional exports `order1886_nr_create/_dispatch/_destroy` (`../shim/order1886_nr.h`) in the same
+DLL: NGX is one session per process, reference-counted between Super Resolution and neural
+rendering. The feature DLL is not staged here: `ORDER1886_NR_DIR` names a folder holding
+`nvngx_dlssnr.dll` 310.9.16.0, which is read in place, added as the second NGX search path after
+the plugin's folder, and refused unless its SHA-256 is in `nr_runtimes.h` (signed NVIDIA files
+only; a rebuilt community file such as openNR is named and refused there). Without the variable the
+behaviour is that of Super Resolution alone. `order_nr_probe` (opt-in target) checks the capability
+and evaluates one image on the GPU without the game. Needs a driver of 615.0 or later.
+
+Two optional folder variables; unset keeps the behaviour above. `ORDER1886_DLSS_DIR` replaces the
+plugin's folder for `nvngx_dlss.dll` and `nvngx_dlssg.dll`. `ORDER1886_WARP_DIR` names the folder of
+`nvngx_latewarp.dll` in place of `ORDER1886_NR_DIR`; the same pinned SHA-256 applies.
+
+## Community runtimes on RTX 20, 30 and 40 (opt-in, private use)
+
+Both are chosen by the player, unsigned, accepted only by pinned SHA-256 and read from their own
+folders. With neither set nothing here changes anything.
+
+`ORDER1886_NR_COMPAT_DIR` holds openNR's `nvngx_dlssnr.dll` (a modified NVIDIA file). The NGX core
+does not load it: `order1886_nvngx.dll` calls its `NVSDK_NGX_VULKAN_*` exports (`nvngx_helper.h`),
+because the file answers only a caller whose path contains `nvngx.dll`. Parameter maps still come
+from the core. Used on RTX 20/30/40 with driver 610.88 or later (`hw_route.h`); RTX 50 keeps the
+signed route unless `ORDER1886_NR_COMPAT_FORCE=1`. The folder is never on NGX's search paths.
+
+`ORDER1886_DLSS_INT8_DIR` with `ORDER1886_DLSS_INT8_MODE` (`M-INT8`, `L-INT8`, `M-FP16`, `L-FP16`)
+loads `dlssg_sm86.dll` before the first NGX call, on RTX 20/30 only (`ORDER1886_DLSS_INT8_FORCE=1`
+for a test), with its frame generation off and the mode's DLSS preset. All nine files are verified.
+The bridge writes `dlssg_sm86.ini` into that folder, so `order1886.py` passes a copy in the state
+folder. If the package ends the game with `0xe0d55001`, the next start leaves it out.
+
+`tools/order1886_verify_runtimes.py <runtimes>` checks downloaded files against these pins and the
+export names, reading them only.
+
 ## Validation boundary
+
+`order_dlss_multihardware_tests` runs the card table, extension requests, INT8 gating and the openNR
+call sequence on simulated cards with fake libraries. It does not show that either community file
+works on real hardware.
 
 CTest verifies frame/config rejection and DLL C ABI negotiation, null handling,
 failure output clearing and invalid-context handling without initializing Vulkan

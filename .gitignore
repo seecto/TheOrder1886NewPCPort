@@ -33,3 +33,17 @@ patches.json
 /launcher/order1886/order1886.ico
 /build/
 *.spec
+
+# Runtime libraries each user downloads
+portable/runtimes/
+third-party/DLSS-*/lib/Windows_x86_64/rel/nvngx_dlssd.dll
+
+# Local toolchain and packaged output
+.toolchain/
+dist/
+launcher-tauri/target/
+launcher-tauri/launcher/node_modules/
+launcher-tauri/launcher/dist/
+launcher-tauri/launcher/src-tauri/target/
+launcher-tauri/launcher/src-tauri/gen/
+launcher-tauri/launcher/.pnpm-store/

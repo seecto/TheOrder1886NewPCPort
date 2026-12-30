@@ -82,7 +82,7 @@ static int make_dirs(const char *path) {
     return mkdir(buffer,0755) && errno!=EEXIST ? -1 : 0;
 }
 static void root(int32_t user, const char *title, char *out, size_t size) {
-    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_user_dir(),user,title && *title ? title : title_id);
+    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_save_dir(),user,title && *title ? title : title_id);
     static RuntimeSaveTraceApi trace=RUNTIME_SAVE_TRACE_INIT;
     RuntimeSaveTraceCall call=runtime_save_trace_begin(&trace,"savedata.root",0,
         "user=%d title=%.15s path=%s",user,title && *title ? title : title_id,out);

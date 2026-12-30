@@ -1,0 +1,23 @@
+{
+  "paths": {
+    "gameDir": "",
+    "runtimeExe": "",
+    "dataDir": "",
+    "cacheDir": "",
+    "bindings": ""
+  },
+  "launch": {
+    "resolution": "default",
+    "dlssPreset": "default",
+    "dlss5": "off",
+    "vsync": false
+  },
+  "activeProfile": "Default",
+  "profiles": {},
+  "theme": {
+    "preset": "ember",
+    "colors": {}
+  },
+  "language": "auto",
+  "rememberWindowState": true
+}

@@ -45,8 +45,8 @@ SYSTEM_LIBRARY = re.compile(
     r'|libffi\.so.*|libbsd\.so.*|libmd\.so.*|libcap\.so.*)$')
 
 SCRIPTS = (
-    'prepare.py', 'link_modules.py', 'link_libc.py', 'save_backup.py',
-    'order1886_frame_rate.py', 'order1886_display.py', 'order1886_resolution.py', 'order1886_post_effects.py', 'order1886_cache.py',
+    'prepare.py', 'link_modules.py', 'link_libc.py', 'save_backup.py', 'guest_memory.py',
+    'order1886_frame_rate.py', 'order1886_display.py', 'order1886_resolution.py', 'order1886_shadows.py', 'order1886_post_effects.py', 'order1886_cache.py',
     'order1886_steam.py', 'order1886_mods.py', 'order1886_trophy_history.py', 'order1886_trophy_text.py',
     'order1886_input.py', 'order1886_frame_trace.py', 'order1886_perf_report.py',
     # order1886.py imports this by name from the shipped scripts/ directory.
@@ -179,8 +179,8 @@ def main() -> None:
         shutil.copy2(project / 'scripts' / name, script_dir / name)
     shutil.copytree(project / 'scripts/button_prompts', script_dir / 'button_prompts')
 
-    for name in ('LICENSE', 'README.md'):
-        shutil.copy2(project / name, destination / name)
+    for source, name in (('LICENSE.GPL-2.0', 'LICENSE'), ('README.md', 'README.md')):
+        shutil.copy2(project / source, destination / name)
     # The frozen Python runtime, the PyInstaller bootloader and Pillow are redistributed with the
     # worker, so their licenses travel with it. The generator is platform-neutral; it reads the
     # build interpreter's metadata.

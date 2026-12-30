@@ -1,7 +1,7 @@
 # Launcher localization policy: what gets translated and what stays English
 
 Issue [#8](https://github.com/JulioCacko/The-Order-1886_pc/issues/8) asks for thirteen UI
-languages. `launcher/order1886_lang_data.py` already carried 178 strings from the old Tk
+languages. `launcher/order1886_lang_data.py` carries 47 base strings from the old Tk
 launcher in eleven languages' worth of machine translation, and
 `launcher/order1886_lang_ui.py` catalogued the 261 strings the Go frontend and the settings
 catalogue show, all of which fell back to English. This page states the rule for turning
