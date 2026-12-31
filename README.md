@@ -5,11 +5,12 @@
 **Your own copy of The Order: 1886, running natively on Windows with Vulkan: DLSS and DLSS 5,
 frame generation, ray-traced ambient occlusion, a new launcher and an in-game menu.**
 
+**[▶ Watch the gameplay video](https://www.youtube.com/watch?v=M0BoW5JlE3c)** ·
 **[⬇ Download the latest release](https://github.com/seecto/TheOrder1886NewPCPort/releases/latest)** ·
 [Report a problem](https://github.com/seecto/TheOrder1886NewPCPort/issues) ·
 [Support the port on Ko-fi](https://ko-fi.com/seecto)
 
-![The Order: 1886 running on PC](docs/images/port/hero.jpg)
+[![The Order: 1886 running on PC](docs/images/port/hero.jpg)](https://www.youtube.com/watch?v=M0BoW5JlE3c)
 
 </div>
 
