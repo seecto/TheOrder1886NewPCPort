@@ -69,6 +69,55 @@ Captured on an RTX 5080 at 4K output.
 - Optional NVIDIA libraries are downloaded from **System > Runtimes**.
 - **Button mash assist**, Xbox or PlayStation button prompts, mouse camera and a performance overlay.
 
+## What this fork adds
+
+Measured against the original port ([JulioCacko/The-Order-1886_pc](https://github.com/JulioCacko/The-Order-1886_pc), commit `37482884`).
+
+### Lines of code
+
+**26,983 lines of C++ added** (862 removed), in 112 new files and 88 changed ones, plus 7,308 lines of C++ tests.
+
+| C++ by area (approximate, grouped by file name) | Lines added |
+|---|---:|
+| DLSS, frame generation, neural rendering, FSR, output | 9,113 |
+| Ray-traced ambient occlusion and reflections | 6,648 |
+| Shader preparation, level lists, pipeline cache | 5,695 |
+| Core renderer, memory, stability, hardware support | 4,041 |
+| In-game menu, settings, input, diagnostics | 1,486 |
+
+| Other languages (without tests) | Lines added |
+|---|---:|
+| Rust (launcher, F10 menu) | 21,084 |
+| TypeScript (launcher interface) | 12,235 |
+| Python (launch and shader scripts) | 11,628 |
+| CSS | 4,118 |
+| GLSL (compute shaders) | 1,440 |
+| PowerShell and C | 970 |
+
+About 78,000 lines without tests and 12,500 lines of tests. The counts include comments, blank lines and code adapted from the projects credited below. Third-party libraries, binaries and documentation are not counted.
+
+### Shader preparation engine
+
+The original port had no step that built shaders before you play. This one does:
+
+- the shader table lists **9,394 shader variants** of **7,739 game shader programs**;
+- the programs are cut out of your own game files and translated to Vulkan SPIR-V on your PC;
+- per-level lists cover **10,077 unique pipelines**, built ahead with a progress screen.
+
+The table holds no game code and no compiled shaders.
+
+### Architecture
+
+![Main components and how they connect](docs/images/port/architecture.svg)
+
+How it fits together:
+
+1. **Launcher** stores your choices, gets the runtimes and starts the Python scripts. A live settings file lets the running game pick up changes.
+2. **Launch scripts** prepare a patched copy of the game image from your files, run the shader build and start the runtime.
+3. **Runtime** (the original port) loads the PS4 game and runs its code natively. The game's engine still draws the frame: it sends PS4 GPU commands, which the shadPS4-derived renderer turns into Vulkan.
+4. **Inside the renderer**, this fork adds level preparation, ray-traced ambient occlusion and reflections, and an output chain for upscaling and frame generation. The F10 menu is drawn over the game.
+5. **Vendor layers** are reached through separate provider DLLs: NVIDIA NGX for DLSS, DLSS-G and neural rendering, AMD FidelityFX for FSR 3.
+
 ## Controls
 
 Xbox and PlayStation controllers both work, and the game's button prompts can show either. The
