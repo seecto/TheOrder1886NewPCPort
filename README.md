@@ -5,7 +5,7 @@
 **Your own copy of The Order: 1886, running natively on Windows with Vulkan: DLSS and DLSS 5,
 frame generation, ray-traced ambient occlusion, a new launcher and an in-game menu.**
 
-**Ray-traced ambient occlusion and reflections** · **DLSS, FSR 3 and frame generation** ·
+**Ray-traced ambient occlusion, screen-space reflections** · **DLSS, FSR 3 and frame generation** ·
 **10,077 pipelines prepared before you play** · [How it works](#what-this-fork-adds)
 
 **[▶ Watch the gameplay video](https://www.youtube.com/watch?v=M0BoW5JlE3c)** ·
@@ -83,7 +83,7 @@ Measured against the original port ([JulioCacko/The-Order-1886_pc](https://githu
 | C++ by area (approximate, grouped by file name) | Lines added |
 |---|---:|
 | DLSS, frame generation, neural rendering, FSR, output | 9,113 |
-| Ray-traced ambient occlusion and reflections | 6,648 |
+| Ray-traced ambient occlusion, screen-space reflections | 6,648 |
 | Shader preparation, level lists, pipeline cache | 5,695 |
 | Core renderer, memory, stability, hardware support | 4,041 |
 | In-game menu, settings, input, diagnostics | 1,486 |
@@ -118,7 +118,7 @@ How it fits together:
 1. **Launcher** stores your choices, gets the runtimes and starts the Python scripts. A live settings file lets the running game pick up changes.
 2. **Launch scripts** prepare a patched copy of the game image from your files, run the shader build and start the runtime.
 3. **Runtime** (the original port) loads the PS4 game and runs its code natively. The game's engine still draws the frame: it sends PS4 GPU commands, which the shadPS4-derived renderer turns into Vulkan.
-4. **Inside the renderer**, this fork adds level preparation, ray-traced ambient occlusion and reflections, and an output chain for upscaling and frame generation. The F10 menu is drawn over the game.
+4. **Inside the renderer**, this fork adds level preparation, ray-traced ambient occlusion, screen-space reflections and an output chain for upscaling and frame generation. The F10 menu is drawn over the game.
 5. **Vendor layers** are reached through separate provider DLLs: NVIDIA NGX for DLSS, DLSS-G and neural rendering, AMD FidelityFX for FSR 3.
 
 ## Controls
