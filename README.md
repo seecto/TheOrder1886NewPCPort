@@ -5,6 +5,9 @@
 **Your own copy of The Order: 1886, running natively on Windows with Vulkan: DLSS and DLSS 5,
 frame generation, ray-traced ambient occlusion, a new launcher and an in-game menu.**
 
+**Ray-traced ambient occlusion and reflections** · **DLSS, FSR 3 and frame generation** ·
+**10,077 pipelines prepared before you play** · [How it works](#what-this-fork-adds)
+
 **[▶ Watch the gameplay video](https://www.youtube.com/watch?v=M0BoW5JlE3c)** ·
 **[⬇ Download the latest release](https://github.com/seecto/TheOrder1886NewPCPort/releases/latest)** ·
 [Report a problem](https://github.com/seecto/TheOrder1886NewPCPort/issues) ·
