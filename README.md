@@ -70,20 +70,21 @@ Captured on an RTX 5080 at 4K output.
 
 ## Controls
 
-A controller works as on the console. The keyboard and mouse press the same PS4 buttons.
+Xbox and PlayStation controllers both work, and the game's button prompts can show either. The
+keyboard and mouse press the same buttons.
 
-| PS4 pad | Keyboard and mouse |
-|---|---|
-| Left stick (move) | W A S D |
-| Right stick (camera) | Mouse, or arrow keys |
-| L2 (aim) / R2 (fire) | Right click / left click, or R / F |
-| Cross / Circle | Space / Left Shift |
-| Square / Triangle | E / Q |
-| L1 / R1 | 1 / 3 |
-| L3 / R3 | Z / C |
-| D-pad up, down, left, right | I K J L |
-| Touchpad left / right | Tab / Backspace |
-| Options (pause) | Enter |
+| Xbox controller | PS4 controller | Keyboard and mouse |
+|---|---|---|
+| Left stick (move) | Left stick | W A S D |
+| Right stick (camera) | Right stick | Mouse, or arrow keys |
+| LT (aim) / RT (fire) | L2 / R2 | Right click / left click, or R / F |
+| A / B | Cross / Circle | Space / Left Shift |
+| X / Y | Square / Triangle | E / Q |
+| LB / RB | L1 / R1 | 1 / 3 |
+| Left / right stick click | L3 / R3 | Z / C |
+| D-pad | D-pad | I K J L |
+| View (right half of the touchpad) | Touchpad left / right | Tab / Backspace |
+| Menu (pause) | Options | Enter |
 
 **F10** opens the port's menu, **F9** shows or hides the performance overlay, and **Alt+Enter**
 switches the window mode.
