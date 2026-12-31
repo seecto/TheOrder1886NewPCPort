@@ -142,11 +142,18 @@ Open an [issue](https://github.com/seecto/TheOrder1886NewPCPort/issues) with:
 
 This exists only because of other people's work.
 
+- **Ready at Dawn**, for creating The Order: 1886.
 - **[Julio Cacko](https://github.com/JulioCacko)**, author of
   [The-Order-1886_pc](https://github.com/JulioCacko/The-Order-1886_pc): the runtime, the PS4
   system layer and native-resolution rendering that everything here is built on.
 - **deadinside, Felipe Prado, devLucasEmiliano (Lucas Emiliano), Supermedo and weversonl**,
   contributors to that project.
+- **[TOport](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port) by Igor Augusto**: renderer
+  fixes (memory locking, deferred readbacks, draw draining, depth bias and the HTILE diagnosis).
+- **BBPort / Bloodborne for Windows, by deadinside and Supermedo**: the native loader and launcher
+  groundwork that The Order ports grew from.
+- **[illusion](https://github.com/illusionyy/PS-Game-Patch)**: the published patches for The Order
+  that showed where its frame rate, resolution and aspect ratio are set.
 - **The [shadPS4](https://github.com/shadps4-emu/shadPS4) team**, whose video core translates the
   console's GPU commands and shaders to Vulkan.
 - NVIDIA (DLSS, Reflex), AMD (FidelityFX), SDL, Unicorn, Pillow, MSYS2 and the other libraries
